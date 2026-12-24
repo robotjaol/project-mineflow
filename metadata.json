@@ -1,0 +1,6 @@
+{
+  "name": "MineFlow Intelligence",
+  "description": "Independent 3D open-pit mining operations optimization and digital twin engineering simulation platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

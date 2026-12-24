@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="14" fill="#11161C"/>
+  <!-- Outer terraced pit bench -->
+  <polygon points="32,10 54,22 50,44 32,54 14,44 10,22" stroke="#303B47" stroke-width="2.5" fill="#19212A"/>
+  <!-- Middle bench contour -->
+  <polygon points="32,17 47,25.5 44,40 32,47 20,40 17,25.5" stroke="#647181" stroke-width="2" fill="#202A35"/>
+  <!-- Inner active pit & flow highlight -->
+  <polygon points="32,24 40,28.5 38,36.5 32,40.5 26,36.5 24,28.5" stroke="#2563EB" stroke-width="2.5" fill="#2563EB" fill-opacity="0.22"/>
+  <!-- Haul ramp accent vector -->
+  <path d="M14 23 L24 29 L32 33 L41 37" stroke="#EDF2F7" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="41" cy="37" r="2.6" fill="#2563EB"/>
+</svg>
