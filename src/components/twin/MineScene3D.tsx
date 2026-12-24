@@ -4,6 +4,11 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { stepTruckSpacing, type RouteTruckState } from '../../simulation/dispatch';
 import { getPitTerrainHeight } from '../../simulation/engine';
+import {
+  HAZARD_PRESETS,
+  WEATHER_EFFECTS,
+  computeSegmentSpeedMultiplier,
+} from '../../simulation/operations';
 import type {
   CameraMode,
   EquipmentUnit,
@@ -12,7 +17,9 @@ import type {
   HaulSegmentInfo,
   LightingMode,
   OperationalZone,
+  SegmentHazard,
   SpatialLayerState,
+  WeatherMode,
 } from '../../types/mine';
 import {
   createContactShadowTexture,
@@ -139,6 +146,8 @@ export interface MineScene3DProps {
   simSpeed: number;
   cameraMode: CameraMode;
   lightingMode: LightingMode;
+  weatherMode?: WeatherMode;
+  segmentHazards?: Record<string, SegmentHazard>;
   layers: SpatialLayerState;
   graphicsQuality: GraphicsQuality;
   showLabels3D?: boolean;
@@ -393,9 +402,11 @@ export function MineScene3D(props: MineScene3DProps) {
     const infra = createMineInfrastructure(mats, propsRef.current.benchCount);
     scene.add(infra.group);
 
-    // 5. Spline curves for haul routes + clickable Haul Road Segments + Spatial Layers
+    // 5. Spline curves for haul routes + clickable Haul Road Segments + Hazard Beacons + Spatial Layers
     const routeCurves = new Map<string, THREE.CatmullRomCurve3>();
     const interactables: THREE.Object3D[] = [];
+    const roadMats: THREE.MeshStandardMaterial[] = [];
+    const hazardMarkers = new Map<string, { group: THREE.Group; diamond: THREE.Mesh; ring: THREE.Mesh }>();
 
     propsRef.current.routes.forEach((rt) => {
       const rawPts = rt.waypoints.map(([x, y, z]) => new THREE.Vector3(x, y, z));
@@ -450,11 +461,12 @@ export function MineScene3D(props: MineScene3DProps) {
       roadGeo.computeVertexNormals();
       const roadMat = mats.haulRoad.clone();
       roadMat.side = THREE.DoubleSide;
+      roadMats.push(roadMat);
       const roadMesh = new THREE.Mesh(roadGeo, roadMat);
       roadMesh.receiveShadow = true;
       scene.add(roadMesh);
 
-      // Clickable segment markers (6 discrete engineering segments per haul loop)
+      // Clickable segment markers (6 discrete engineering segments per haul loop) + hazard beacon groups
       const segCount = 6;
       for (let s = 0; s < segCount; s++) {
         const t0 = s / segCount;
@@ -468,9 +480,10 @@ export function MineScene3D(props: MineScene3DProps) {
         const rawGrade = ((el1 - el0) / Math.max(25, lenM)) * 100;
         const gradePct = Number(Math.max(-12.5, Math.min(12.5, rawGrade)).toFixed(1));
         const rrPct = Number((rt.roadCondition === 'Degraded' ? 5.2 : rt.roadCondition === 'Fair' ? 3.6 : 2.5).toFixed(1));
+        const segId = `${rt.id}-S${s + 1}`;
 
         const segInfo: HaulSegmentInfo = {
-          id: `${rt.id}-S${s + 1}`,
+          id: segId,
           routeId: rt.id,
           routeName: rt.name,
           index: s + 1,
@@ -487,16 +500,88 @@ export function MineScene3D(props: MineScene3DProps) {
           utmEnd: `E ${Math.round(542300 + p1.x * 4)} · N ${Math.round(9912300 - p1.z * 4)}`,
         };
 
+        const midY = Math.max(getPitTerrainHeight(pMid.x, pMid.z, propsRef.current.benchCount), pMid.y);
         const hitNode = new THREE.Mesh(
-          new THREE.SphereGeometry(2.6, 8, 8),
+          new THREE.SphereGeometry(2.8, 8, 8),
           new THREE.MeshBasicMaterial({ visible: false }),
         );
-        hitNode.position.set(pMid.x, Math.max(getPitTerrainHeight(pMid.x, pMid.z, propsRef.current.benchCount), pMid.y) + 0.6, pMid.z);
+        hitNode.position.set(pMid.x, midY + 0.6, pMid.z);
         hitNode.userData = { entityType: 'segment', segmentInfo: segInfo };
         scene.add(hitNode);
         interactables.push(hitNode);
+
+        // Pre-allocated interactive road hazard beacon marker
+        const hzGroup = new THREE.Group();
+        hzGroup.position.set(pMid.x, midY + 0.2, pMid.z);
+        hzGroup.visible = false;
+        const hzRing = new THREE.Mesh(
+          new THREE.RingGeometry(2.1, 2.85, 24),
+          new THREE.MeshBasicMaterial({ color: 0xf59e0b, side: THREE.DoubleSide, transparent: true, opacity: 0.78, depthWrite: false }),
+        );
+        hzRing.rotation.x = -Math.PI / 2;
+        hzRing.position.y = 0.08;
+        hzGroup.add(hzRing);
+        const hzDiamond = new THREE.Mesh(
+          new THREE.OctahedronGeometry(1.15, 0),
+          new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xf59e0b, emissiveIntensity: 1.5, roughness: 0.3 }),
+        );
+        hzDiamond.position.y = 4.2;
+        hzGroup.add(hzDiamond);
+        const coneMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.55 });
+        [[-1.6, -1.0], [1.6, 1.0]].forEach(([cx, cz]) => {
+          const cone = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.35, 8), coneMat);
+          cone.position.set(cx, 0.68, cz);
+          hzGroup.add(cone);
+        });
+        scene.add(hzGroup);
+        hazardMarkers.set(segId, { group: hzGroup, diamond: hzDiamond, ring: hzRing });
       }
     });
+
+    // Dynamic 3D Rain Streak System (toggled cleanly by weatherMode)
+    const RAIN_COUNT = 520;
+    const rainPositions = new Float32Array(RAIN_COUNT * 2 * 3);
+    const rainSeeds = new Float32Array(RAIN_COUNT);
+    for (let i = 0; i < RAIN_COUNT; i++) {
+      const rx = (Math.random() - 0.5) * 190;
+      const ry = Math.random() * 78 - 10;
+      const rz = (Math.random() - 0.5) * 190;
+      const idx = i * 6;
+      rainPositions[idx] = rx;
+      rainPositions[idx + 1] = ry;
+      rainPositions[idx + 2] = rz;
+      rainPositions[idx + 3] = rx - 0.85;
+      rainPositions[idx + 4] = ry - 4.4;
+      rainPositions[idx + 5] = rz + 0.4;
+      rainSeeds[i] = 36 + Math.random() * 16;
+    }
+    const rainGeo = new THREE.BufferGeometry();
+    rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
+    const rainMat = new THREE.LineBasicMaterial({
+      color: 0xcbd5e1,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const rainLines = new THREE.LineSegments(rainGeo, rainMat);
+    rainLines.visible = false;
+    scene.add(rainLines);
+
+    // Pooled Ore-Drop Particle System (loading & dumping animations)
+    const ORE_COUNT = 72;
+    const oreGeo = new THREE.DodecahedronGeometry(0.32, 0);
+    const oreMat = new THREE.MeshStandardMaterial({ color: 0x5c4a38, roughness: 0.94, metalness: 0.05 });
+    const oreMesh = new THREE.InstancedMesh(oreGeo, oreMat, ORE_COUNT);
+    const oreLife = new Float32Array(ORE_COUNT);
+    const orePos = Array.from({ length: ORE_COUNT }, () => new THREE.Vector3(0, -100, 0));
+    const oreVel = Array.from({ length: ORE_COUNT }, () => new THREE.Vector3());
+    let oreCursor = 0;
+    let oreSpawnAccum = 0;
+    for (let i = 0; i < ORE_COUNT; i++) {
+      _mat4.compose(orePos[i], _quat, _zeroScale);
+      oreMesh.setMatrixAt(i, _mat4);
+    }
+    scene.add(oreMesh);
 
     const layerGroups: Record<keyof SpatialLayerState, THREE.Group> = {
       routes: new THREE.Group(),
@@ -833,6 +918,59 @@ export function MineScene3D(props: MineScene3DProps) {
         mats.headlight.emissiveIntensity = lp.lampEmissive;
       }
 
+      // Dynamic Weather (fog, road wetness sheen, rain streaks, dust suppression)
+      const wMode: WeatherMode = cur.weatherMode ?? 'clear';
+      const wEff = WEATHER_EFFECTS[wMode];
+      const baseFog = LIGHTING_PRESETS[cur.lightingMode].fogDensity;
+      fog.density = THREE.MathUtils.damp(fog.density, baseFog * wEff.fogMultiplier, 3.0, Math.max(dt, 0.016));
+      dustMat.opacity = 0.38 * wEff.dustMultiplier;
+      for (let m = 0; m < roadMats.length; m++) {
+        const rm = roadMats[m];
+        const targetRough = THREE.MathUtils.lerp(0.95, 0.24, wEff.roadWetness);
+        const targetMetal = THREE.MathUtils.lerp(0.03, 0.38, wEff.roadWetness);
+        rm.roughness = targetRough;
+        rm.metalness = targetMetal;
+        rm.color.setHex(wEff.roadWetness > 0.5 ? 0x26282b : wEff.roadWetness > 0.15 ? 0x3b3630 : 0x4a4239);
+      }
+      if (wEff.rainOpacity > 0.01) {
+        rainLines.visible = true;
+        rainMat.opacity = wEff.rainOpacity;
+        const rp = rainGeo.attributes.position as THREE.BufferAttribute;
+        const speedMult = wMode === 'storm' ? 1.45 : 1.0;
+        for (let i = 0; i < RAIN_COUNT; i++) {
+          const idx = i * 2;
+          let y0 = rp.getY(idx) - rainSeeds[i] * speedMult * dt;
+          let x0 = rp.getX(idx) - (wMode === 'storm' ? 6.5 : 2.2) * dt;
+          if (y0 < -20) {
+            y0 = 66 + (i % 13);
+            x0 = ((i * 37) % 190) - 95;
+          }
+          rp.setXY(idx, x0, y0);
+          rp.setXY(idx + 1, x0 - (wMode === 'storm' ? 1.4 : 0.75), y0 - (wMode === 'storm' ? 5.8 : 4.2));
+        }
+        rp.needsUpdate = true;
+      } else {
+        rainLines.visible = false;
+      }
+
+      // Sync interactive haul road hazard beacon markers
+      const activeHazards = cur.segmentHazards ?? {};
+      hazardMarkers.forEach((m, segId) => {
+        const hz = activeHazards[segId];
+        if (!hz) {
+          m.group.visible = false;
+        } else {
+          m.group.visible = true;
+          const preset = HAZARD_PRESETS[hz.kind];
+          const dm = m.diamond.material as THREE.MeshStandardMaterial;
+          dm.color.setHex(preset.colorHex);
+          dm.emissive.setHex(preset.colorHex);
+          (m.ring.material as THREE.MeshBasicMaterial).color.setHex(preset.colorHex);
+          m.diamond.rotation.y += dt * 1.8;
+          m.diamond.position.y = 4.2 + Math.sin(now * 0.004) * 0.45;
+        }
+      });
+
       if (cur.isPlaying && cur.onSimTick) {
         simNotifyAccum += simDt * 0.45;
         if (simNotifyAccum >= 0.45) {
@@ -884,14 +1022,23 @@ export function MineScene3D(props: MineScene3DProps) {
       });
 
       const heldSet = new Set(cur.heldUnitIds ?? []);
-      trucksByRoute.forEach((entries) => {
+      trucksByRoute.forEach((entries, routeId) => {
         const activeEntries = entries.filter((e) => !heldSet.has(e.unit.id));
-        const stateInput: RouteTruckState[] = activeEntries.map((e) => ({
-          id: e.unit.id,
-          progress: e.progress,
-          speedFactor: e.speedFactor,
-          pausedState: e.pausedState,
-        }));
+        const stateInput: RouteTruckState[] = activeEntries.map((e) => {
+          const { multiplier } = computeSegmentSpeedMultiplier(
+            e.progress,
+            6,
+            routeId,
+            activeHazards,
+            wMode,
+          );
+          return {
+            id: e.unit.id,
+            progress: e.progress,
+            speedFactor: e.speedFactor * multiplier,
+            pausedState: e.pausedState,
+          };
+        });
         const nextStates = stepTruckSpacing(stateInput, simDt, 0.0155, 0.078);
         const byId = new Map(nextStates.map((s) => [s.id, s]));
         entries.forEach((e) => {
@@ -907,10 +1054,13 @@ export function MineScene3D(props: MineScene3DProps) {
         });
       });
 
-      // Spawn dust puffs behind moving haul trucks
+      // Spawn dust puffs behind moving haul trucks (suppressed by rain)
       dustSpawnAccum += simDt;
-      const shouldSpawn = dustSpawnAccum > 0.14;
-      if (shouldSpawn) dustSpawnAccum = 0;
+      const shouldSpawn = dustSpawnAccum > 0.14 && wEff.dustMultiplier > 0.15;
+      if (dustSpawnAccum > 0.14) dustSpawnAccum = 0;
+      oreSpawnAccum += simDt;
+      const shouldSpawnOre = oreSpawnAccum > 0.08 && cur.isPlaying;
+      if (oreSpawnAccum > 0.08) oreSpawnAccum = 0;
 
       // Update vehicle transforms, articulated hydraulics, brake lights, beacons & dust
       const cw = renderer.domElement.clientWidth;
@@ -991,6 +1141,20 @@ export function MineScene3D(props: MineScene3DProps) {
               dustScale[dustCursor] = 0.7;
               dustCursor = (dustCursor + 1) % DUST_COUNT;
             }
+            if (shouldSpawnOre && (isLoading || isDumping)) {
+              orePos[oreCursor].set(
+                _v1.x + (Math.random() - 0.5) * 1.6,
+                entry.group.position.y + (isLoading ? 5.6 : 2.9),
+                _v1.z + (Math.random() - 0.5) * 1.6,
+              );
+              oreVel[oreCursor].set(
+                (Math.random() - 0.5) * 1.8,
+                isLoading ? -3.4 : -1.2,
+                (Math.random() - 0.5) * 1.8,
+              );
+              oreLife[oreCursor] = 1.0;
+              oreCursor = (oreCursor + 1) % ORE_COUNT;
+            }
           }
         } else if (entry.unit.type === 'excavator') {
           const turret = entry.group.userData.turret as THREE.Group | undefined;
@@ -1053,6 +1217,22 @@ export function MineScene3D(props: MineScene3DProps) {
         }
       }
       dustMesh.instanceMatrix.needsUpdate = true;
+
+      // Advance falling ore-drop particles during loading & dumping
+      for (let i = 0; i < ORE_COUNT; i++) {
+        if (oreLife[i] > 0) {
+          oreLife[i] -= dt * 1.35;
+          oreVel[i].y -= 9.5 * dt;
+          orePos[i].addScaledVector(oreVel[i], dt);
+          const s = oreLife[i] > 0 ? Math.min(1.2, oreLife[i] * 1.5) : 0;
+          dummy.position.copy(orePos[i]);
+          dummy.rotation.set(oreLife[i] * 5, oreLife[i] * 3, 0);
+          dummy.scale.setScalar(s);
+          dummy.updateMatrix();
+          oreMesh.setMatrixAt(i, dummy.matrix);
+        }
+      }
+      oreMesh.instanceMatrix.needsUpdate = true;
 
       // Camera choreography
       if (cur.cameraMode === 'cinematic' && !cur.compact && !camGoalRef.current.active) {
@@ -1133,6 +1313,8 @@ export function MineScene3D(props: MineScene3DProps) {
         data-testid="mine-3d-canvas"
         data-camera-mode={props.cameraMode}
         data-lighting-mode={props.lightingMode}
+        data-weather-mode={props.weatherMode ?? 'clear'}
+        data-hazard-count={Object.keys(props.segmentHazards ?? {}).length}
         data-equipment-count={props.fleet.length}
         className="w-full h-full"
       />

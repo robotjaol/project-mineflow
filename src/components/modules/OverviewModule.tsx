@@ -38,8 +38,11 @@ export function OverviewModule() {
     simSpeed,
     graphicsQuality,
     lightingMode,
+    weatherMode,
+    segmentHazards,
     setReportOpen,
   } = useMine();
+  const activeHazardCount = Object.keys(segmentHazards).length;
 
   const dayProduction = useMemo(() => shiftProduction.slice(0, 12), [shiftProduction]);
 
@@ -243,7 +246,10 @@ export function OverviewModule() {
           <div className="flex items-center justify-between px-4 py-3 border-b border-[#26303B]">
             <div>
               <h2 className="text-[14px] font-semibold text-[#EDF2F7]">3D Mine Preview</h2>
-              <p className="text-[11.5px] text-[#A8B3BF]">Live Sector B terrain and active haulage</p>
+              <p className="text-[11.5px] text-[#A8B3BF]">
+                Live Sector B terrain · {weatherMode === 'clear' ? 'Clear' : weatherMode.charAt(0).toUpperCase() + weatherMode.slice(1)}
+                {activeHazardCount > 0 ? ` · ${activeHazardCount} hazard${activeHazardCount > 1 ? 's' : ''}` : ''}
+              </p>
             </div>
             <button
               type="button"
@@ -264,6 +270,8 @@ export function OverviewModule() {
               simSpeed={simSpeed}
               cameraMode="orbit"
               lightingMode={lightingMode}
+              weatherMode={weatherMode}
+              segmentHazards={segmentHazards}
               layers={{
                 routes: true,
                 traffic: false,

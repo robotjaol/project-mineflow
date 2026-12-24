@@ -16,6 +16,7 @@ import {
   generateShiftProduction,
   runHaulageOptimization,
 } from '../simulation/engine';
+import { HAZARD_PRESETS, WEATHER_EFFECTS } from '../simulation/operations';
 import { clearAllStored, loadStored, saveStored } from '../utils/storage';
 import type {
   CameraMode,
@@ -30,17 +31,22 @@ import type {
   HaulageOptimizationResult,
   HaulageParams,
   LightingMode,
+  LiveOperationalEvent,
   MineConfig,
   ModuleId,
   OperationalAlert,
   OperationalSnapshot,
   OperationalZone,
   PredictiveForecastPoint,
+  RoadHazardKind,
   ScenarioDefinition,
   ScenarioEvaluation,
+  ScheduledPmRecord,
+  SegmentHazard,
   ShiftProductionPoint,
   SimulationActivity,
   SpatialLayerState,
+  WeatherMode,
 } from '../types/mine';
 
 export interface ToastItem {
@@ -92,6 +98,18 @@ export interface MineContextValue {
   setAnimationIntensity: (level: 'reduced' | 'standard' | 'cinematic') => void;
   showLabels3D: boolean;
   setShowLabels3D: (v: boolean) => void;
+
+  // Weather, road hazards, live events & PM scheduler
+  weatherMode: WeatherMode;
+  setWeatherMode: (mode: WeatherMode) => void;
+  segmentHazards: Record<string, SegmentHazard>;
+  setSegmentHazard: (segId: string, routeId: string, kind: RoadHazardKind | null) => void;
+  clearAllHazards: () => void;
+  liveEvents: LiveOperationalEvent[];
+  injectLiveEvent: (preset: 'rain_squall' | 'rockfall' | 'breakdown' | 'queue_surge' | 'clear_all') => void;
+  scheduledPms: ScheduledPmRecord[];
+  scheduleUnitPm: (unitId: string, component: string, windowLabel: string) => void;
+  unscheduleUnitPm: (id: string) => void;
 
   // Dispatch algorithm & live unit holds
   dispatchAlgorithm: DispatchAlgorithm;
@@ -234,6 +252,41 @@ export function MineProvider({ children }: { children: React.ReactNode }) {
     loadStored<boolean>('showLabels3D', true),
   );
 
+  const [weatherMode, setWeatherModeState] = useState<WeatherMode>(() =>
+    loadStored<WeatherMode>('weatherMode', 'clear'),
+  );
+  const [segmentHazards, setSegmentHazards] = useState<Record<string, SegmentHazard>>(() =>
+    loadStored<Record<string, SegmentHazard>>('segmentHazards', {}),
+  );
+  const [liveEvents, setLiveEvents] = useState<LiveOperationalEvent[]>([
+    {
+      id: 'EVT-INIT-1',
+      time: '10:34',
+      category: 'Delay',
+      severity: 'warning',
+      unitId: 'EX-02',
+      message: 'East Cut queue exceeded 1.4 min mean wait threshold.',
+    },
+    {
+      id: 'EVT-INIT-2',
+      time: '10:38',
+      category: 'Breakdown',
+      severity: 'warning',
+      unitId: 'HT-08',
+      message: 'Elevated vibration signature flagged (7.4 mm/s). Monitoring.',
+    },
+    {
+      id: 'EVT-INIT-3',
+      time: '10:42',
+      category: 'Dispatch',
+      severity: 'info',
+      message: 'Shift weather nominal (Clear). Full ramp speed limits active.',
+    },
+  ]);
+  const [scheduledPms, setScheduledPms] = useState<ScheduledPmRecord[]>(() =>
+    loadStored<ScheduledPmRecord[]>('scheduledPms', []),
+  );
+
   const [dispatchAlgorithm, setDispatchAlgorithm] = useState<DispatchAlgorithm>(() =>
     loadStored<DispatchAlgorithm>('dispatchAlgorithm', 'dynamic_mf'),
   );
@@ -277,6 +330,9 @@ export function MineProvider({ children }: { children: React.ReactNode }) {
   // Persist user settings cleanly in localStorage
   useEffect(() => { saveStored('selectedSite', selectedSite); }, [selectedSite]);
   useEffect(() => { saveStored('lightingMode', lightingMode); }, [lightingMode]);
+  useEffect(() => { saveStored('weatherMode', weatherMode); }, [weatherMode]);
+  useEffect(() => { saveStored('segmentHazards', segmentHazards); }, [segmentHazards]);
+  useEffect(() => { saveStored('scheduledPms', scheduledPms); }, [scheduledPms]);
   useEffect(() => { saveStored('layers', layers); }, [layers]);
   useEffect(() => { saveStored('graphicsQuality', graphicsQuality); }, [graphicsQuality]);
   useEffect(() => { saveStored('animationIntensity', animationIntensity); }, [animationIntensity]);
@@ -615,6 +671,9 @@ export function MineProvider({ children }: { children: React.ReactNode }) {
     setAcknowledgedAlertIds(['ALR-OPT-01']);
     setLayers(DEFAULT_LAYERS);
     setLightingMode('dusk');
+    setWeatherModeState('clear');
+    setSegmentHazards({});
+    setScheduledPms([]);
     setShowLabels3D(true);
     setGraphicsQuality('high');
     setAnimationIntensity('standard');
@@ -623,6 +682,157 @@ export function MineProvider({ children }: { children: React.ReactNode }) {
     pushToast('success', 'Workspace cleared', 'Saved browser settings reset to clean defaults.');
     logActivity('Workspace reset', 'config', 'Cleared localStorage state and restored baseline.');
   }, [pushToast, logActivity]);
+
+  const setWeatherMode = useCallback((mode: WeatherMode) => {
+    setWeatherModeState(mode);
+    const mm = Math.floor(simTimeMinutes) % 1440;
+    const stamp = `${String((6 + Math.floor(mm / 60)) % 24).padStart(2, '0')}:${String(mm % 60).padStart(2, '0')}`;
+    const eff = WEATHER_EFFECTS[mode];
+    const nextEvt: LiveOperationalEvent = {
+      id: `EVT-${Date.now()}`,
+      time: stamp,
+      category: 'Weather',
+      severity: mode === 'storm' ? 'critical' : mode === 'rain' ? 'warning' : 'info',
+      message: `Weather changed to ${eff.label}. Ramp speed ${Math.round(eff.speedMultiplier * 100)}%, RR +${eff.rrDeltaPct.toFixed(1)}%.`,
+    };
+    setLiveEvents((prev) => [nextEvt, ...prev].slice(0, 40));
+    pushRadioEvent('METEO', `Pit weather set to ${eff.label} (speed ${Math.round(eff.speedMultiplier * 100)}%)`, mode === 'clear' ? 'ok' : 'warn');
+  }, [simTimeMinutes, pushRadioEvent]);
+
+  const setSegmentHazard = useCallback((segId: string, routeId: string, kind: RoadHazardKind | null) => {
+    const mm = Math.floor(simTimeMinutes) % 1440;
+    const stamp = `${String((6 + Math.floor(mm / 60)) % 24).padStart(2, '0')}:${String(mm % 60).padStart(2, '0')}`;
+    setSegmentHazards((prev) => {
+      const next = { ...prev };
+      if (!kind) {
+        delete next[segId];
+      } else {
+        const preset = HAZARD_PRESETS[kind];
+        next[segId] = {
+          segmentId: segId,
+          routeId,
+          kind,
+          speedCapKmh: preset.speedCapKmh,
+          rrPenaltyPct: preset.rrPenaltyPct,
+          label: preset.label,
+          appliedAt: stamp,
+        };
+      }
+      return next;
+    });
+    if (!kind) {
+      const nextEvt: LiveOperationalEvent = {
+        id: `EVT-${Date.now()}`,
+        time: stamp,
+        category: 'Hazard',
+        severity: 'info',
+        message: `Cleared hazard on haul segment ${segId}. Normal speed resumed.`,
+      };
+      setLiveEvents((prev) => [nextEvt, ...prev].slice(0, 40));
+      pushRadioEvent(segId, 'Road hazard cleared. Normal speed resumed.', 'ok');
+    } else {
+      const preset = HAZARD_PRESETS[kind];
+      const nextEvt: LiveOperationalEvent = {
+        id: `EVT-${Date.now()}`,
+        time: stamp,
+        category: 'Hazard',
+        severity: kind === 'rockfall' ? 'critical' : 'warning',
+        message: `${preset.label} placed on ${segId}. Temporary speed cap ${preset.speedCapKmh} km/h.`,
+      };
+      setLiveEvents((prev) => [nextEvt, ...prev].slice(0, 40));
+      pushRadioEvent(segId, `${preset.label} active. Cap ${preset.speedCapKmh} km/h.`, 'warn');
+    }
+  }, [simTimeMinutes, pushRadioEvent]);
+
+  const clearAllHazards = useCallback(() => {
+    setSegmentHazards({});
+    const mm = Math.floor(simTimeMinutes) % 1440;
+    const stamp = `${String((6 + Math.floor(mm / 60)) % 24).padStart(2, '0')}:${String(mm % 60).padStart(2, '0')}`;
+    const nextEvt: LiveOperationalEvent = {
+      id: `EVT-${Date.now()}`,
+      time: stamp,
+      category: 'Hazard',
+      severity: 'info',
+      message: 'All active haul road hazards cleared by dispatch.',
+    };
+    setLiveEvents((prev) => [nextEvt, ...prev].slice(0, 40));
+    pushToast('success', 'Hazards cleared', 'All haul road segments restored to normal speed limits.');
+  }, [simTimeMinutes, pushToast]);
+
+  const injectLiveEvent = useCallback((preset: 'rain_squall' | 'rockfall' | 'breakdown' | 'queue_surge' | 'clear_all') => {
+    const mm = Math.floor(simTimeMinutes) % 1440;
+    const stamp = `${String((6 + Math.floor(mm / 60)) % 24).padStart(2, '0')}:${String(mm % 60).padStart(2, '0')}`;
+    if (preset === 'rain_squall') {
+      setWeatherMode('rain');
+      pushToast('warning', 'Rain squall injected', 'Wet haul roads and reduced traction active.');
+    } else if (preset === 'rockfall') {
+      setSegmentHazard('RT-01-S3', 'RT-01', 'rockfall');
+      pushToast('warning', 'Rockfall on RT-01-S3', 'Trucks slowed to 12 km/h pending cleanup.');
+    } else if (preset === 'breakdown') {
+      setHeldUnitIds((prev) => (prev.includes('HT-08') ? prev : [...prev, 'HT-08']));
+      const nextEvt: LiveOperationalEvent = {
+        id: `EVT-${Date.now()}`,
+        time: stamp,
+        category: 'Breakdown',
+        severity: 'critical',
+        unitId: 'HT-08',
+        message: 'HT-08 unplanned hydraulic hose failure. Unit held for service crew.',
+      };
+      setLiveEvents((prev) => [nextEvt, ...prev].slice(0, 40));
+      pushRadioEvent('HT-08', 'Hydraulic fault reported. Unit stopped and held.', 'warn');
+      pushToast('error', 'Breakdown: HT-08', 'Held on ramp awaiting maintenance crew.');
+    } else if (preset === 'queue_surge') {
+      setSegmentHazard('RT-02-S1', 'RT-02', 'speed_zone');
+      const nextEvt: LiveOperationalEvent = {
+        id: `EVT-${Date.now()}`,
+        time: stamp,
+        category: 'Delay',
+        severity: 'warning',
+        unitId: 'EX-02',
+        message: 'Shovel spotting surge at EX-02. Temporary 20 km/h approach zone active.',
+      };
+      setLiveEvents((prev) => [nextEvt, ...prev].slice(0, 40));
+      pushToast('warning', 'Queue surge active', 'Approach speed cap enabled at EX-02.');
+    } else {
+      setWeatherModeState('clear');
+      setSegmentHazards({});
+      setHeldUnitIds([]);
+      const nextEvt: LiveOperationalEvent = {
+        id: `EVT-${Date.now()}`,
+        time: stamp,
+        category: 'Dispatch',
+        severity: 'info',
+        message: 'All simulated delays, weather holds, and hazards cleared.',
+      };
+      setLiveEvents((prev) => [nextEvt, ...prev].slice(0, 40));
+      pushToast('success', 'Pit restored to normal', 'Clear weather, no active hazards, all holds released.');
+    }
+  }, [simTimeMinutes, setWeatherMode, setSegmentHazard, pushRadioEvent, pushToast]);
+
+  const scheduleUnitPm = useCallback((unitId: string, component: string, windowLabel: string) => {
+    const id = `${unitId}-${component.replace(/\s+/g, '-').toLowerCase()}`;
+    const mm = Math.floor(simTimeMinutes) % 1440;
+    const stamp = `${String((6 + Math.floor(mm / 60)) % 24).padStart(2, '0')}:${String(mm % 60).padStart(2, '0')}`;
+    setScheduledPms((prev) => {
+      if (prev.some((p) => p.id === id)) return prev;
+      return [{ id, unitId, component, window: windowLabel, scheduledAt: stamp }, ...prev];
+    });
+    const nextEvt: LiveOperationalEvent = {
+      id: `EVT-${Date.now()}`,
+      time: stamp,
+      category: 'Maintenance',
+      severity: 'info',
+      unitId,
+      message: `PM scheduled for ${unitId} ${component} (${windowLabel}).`,
+    };
+    setLiveEvents((prev) => [nextEvt, ...prev].slice(0, 40));
+    pushToast('success', 'PM scheduled', `${unitId} ${component} booked for ${windowLabel}.`);
+  }, [simTimeMinutes, pushToast]);
+
+  const unscheduleUnitPm = useCallback((id: string) => {
+    setScheduledPms((prev) => prev.filter((p) => p.id !== id));
+    pushToast('info', 'PM canceled', 'Removed maintenance slot from schedule.');
+  }, [pushToast]);
 
   const applyOptimizationToTwin = useCallback(() => {
     setAppliedOptimized(true);
@@ -735,6 +945,16 @@ export function MineProvider({ children }: { children: React.ReactNode }) {
       setCameraMode,
       lightingMode,
       setLightingMode,
+      weatherMode,
+      setWeatherMode,
+      segmentHazards,
+      setSegmentHazard,
+      clearAllHazards,
+      liveEvents,
+      injectLiveEvent,
+      scheduledPms,
+      scheduleUnitPm,
+      unscheduleUnitPm,
       layers,
       toggleLayer,
       setLayers,
@@ -807,6 +1027,16 @@ export function MineProvider({ children }: { children: React.ReactNode }) {
       resetSimulation,
       cameraMode,
       lightingMode,
+      weatherMode,
+      setWeatherMode,
+      segmentHazards,
+      setSegmentHazard,
+      clearAllHazards,
+      liveEvents,
+      injectLiveEvent,
+      scheduledPms,
+      scheduleUnitPm,
+      unscheduleUnitPm,
       layers,
       toggleLayer,
       graphicsQuality,

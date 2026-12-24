@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -9,8 +9,10 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { Check, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useMine } from '../../context/MineContext';
+import { findScenarioWinners } from '../../simulation/operations';
+import type { ScenarioEvaluation } from '../../types/mine';
 import { Button, Card, Modal, PageHeader, SectionHeader, StatusText } from '../ui/Primitives';
 
 export function ScenarioSimulationModule() {
@@ -25,6 +27,9 @@ export function ScenarioSimulationModule() {
   } = useMine();
 
   const [createOpen, setCreateOpen] = useState(false);
+  const [compareIds, setCompareIds] = useState<string[]>(() =>
+    scenarioEvaluations.slice(0, 4).map((e) => e.scenarioId),
+  );
   const [formName, setFormName] = useState('');
   const [formDesc, setFormDesc] = useState('');
   const [deltaTrucks, setDeltaTrucks] = useState(2);
@@ -35,6 +40,95 @@ export function ScenarioSimulationModule() {
 
   const selectedEval =
     scenarioEvaluations.find((e) => e.scenarioId === activeScenarioId) ?? scenarioEvaluations[0];
+
+  const comparedEvaluations = useMemo(() => {
+    const valid = compareIds
+      .map((id) => scenarioEvaluations.find((e) => e.scenarioId === id))
+      .filter((item): item is ScenarioEvaluation => Boolean(item));
+    return valid.length > 0 ? valid : scenarioEvaluations.slice(0, 3);
+  }, [compareIds, scenarioEvaluations]);
+
+  const winners = useMemo(() => findScenarioWinners(comparedEvaluations), [comparedEvaluations]);
+
+  const toggleCompare = (scenarioId: string) => {
+    setCompareIds((prev) => {
+      if (prev.includes(scenarioId)) {
+        return prev.length > 1 ? prev.filter((id) => id !== scenarioId) : prev;
+      }
+      if (prev.length >= 4) {
+        return [...prev.slice(1), scenarioId];
+      }
+      return [...prev, scenarioId];
+    });
+  };
+
+  const matrixRows: {
+    key: string;
+    label: string;
+    winnerId?: string;
+    render: (ev: ScenarioEvaluation) => string;
+  }[] = [
+    {
+      key: 'tph',
+      label: 'Production (t/h)',
+      winnerId: winners.bestTphId,
+      render: (ev) => ev.productionTph.toLocaleString(),
+    },
+    {
+      key: 'delta',
+      label: 'Delta vs Base',
+      winnerId: winners.bestTphId,
+      render: (ev) => `${ev.deltaProductionPct >= 0 ? '+' : ''}${ev.deltaProductionPct.toFixed(1)}%`,
+    },
+    {
+      key: 'shiftTonnes',
+      label: 'Shift Tonnes (kt)',
+      winnerId: winners.bestTphId,
+      render: (ev) => (ev.shiftTonnes / 1000).toFixed(1),
+    },
+    {
+      key: 'cycle',
+      label: 'Cycle Time (min)',
+      winnerId: winners.lowestCycleId,
+      render: (ev) => ev.avgCycleTimeMin.toFixed(2),
+    },
+    {
+      key: 'wait',
+      label: 'Queue Wait (min)',
+      winnerId: winners.lowestWaitId,
+      render: (ev) => ev.avgWaitTimeMin.toFixed(2),
+    },
+    {
+      key: 'util',
+      label: 'Utilization (%)',
+      winnerId: winners.highestUtilId,
+      render: (ev) => `${ev.utilizationPct.toFixed(1)}%`,
+    },
+    {
+      key: 'fuel',
+      label: 'Fuel (L/t)',
+      winnerId: winners.lowestFuelId,
+      render: (ev) => ev.fuelPerTonne.toFixed(3),
+    },
+    {
+      key: 'cost',
+      label: 'Cost ($/t)',
+      winnerId: winners.lowestCostId,
+      render: (ev) => `$${ev.costPerTonneUsd.toFixed(2)}`,
+    },
+    {
+      key: 'margin',
+      label: 'Net Margin ($/t)',
+      winnerId: winners.highestMarginId,
+      render: (ev) => `$${ev.netMarginPerTonneUsd.toFixed(2)}`,
+    },
+    {
+      key: 'opex',
+      label: 'Shift OpEx ($k)',
+      winnerId: winners.lowestCostId,
+      render: (ev) => `$${(ev.shiftOperatingCostUsd / 1000).toFixed(1)}k`,
+    },
+  ];
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -158,12 +252,74 @@ export function ScenarioSimulationModule() {
         )}
       </div>
 
-      {/* Scenario Comparison Matrix */}
+      {/* Side-by-Side Multi-Scenario KPI Comparison Matrix */}
+      <Card padding="p-0" className="overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-[#E4E9EF] flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-[14.5px] font-semibold text-[#17212B]">
+              Side-by-Side KPI Comparison Matrix
+            </h2>
+            <p className="text-[12px] text-[#647181] mt-0.5">
+              Comparing {comparedEvaluations.length} selected scenarios (select up to 4 below). Best metric per row highlighted in green.
+            </p>
+          </div>
+          <span className="text-[11px] font-mono text-[#647181]">
+            {comparedEvaluations.length} / 4 slots active
+          </span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse min-w-[640px]">
+            <thead className="bg-[#F8FAFC] border-b border-[#E4E9EF] text-[12px]">
+              <tr>
+                <th className="px-5 py-2.5 font-medium text-[#647181] w-[190px]">KPI Metric</th>
+                {comparedEvaluations.map((ev) => (
+                  <th
+                    key={ev.scenarioId}
+                    className={`px-4 py-2.5 text-right font-semibold ${
+                      ev.scenarioId === activeScenarioId ? 'text-[#2563EB] bg-[#2563EB]/[0.05]' : 'text-[#17212B]'
+                    }`}
+                  >
+                    <div className="truncate max-w-[180px] ml-auto">{ev.name}</div>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#EEF2F6] text-[12.5px]">
+              {matrixRows.map((row) => (
+                <tr key={row.key} className="hover:bg-[#F8FAFC]">
+                  <td className="px-5 py-2 font-medium text-[#475569]">{row.label}</td>
+                  {comparedEvaluations.map((ev) => {
+                    const isWinner = row.winnerId === ev.scenarioId && comparedEvaluations.length > 1;
+                    return (
+                      <td
+                        key={ev.scenarioId}
+                        className={`px-4 py-2 text-right font-mono tabular-nums ${
+                          ev.scenarioId === activeScenarioId ? 'bg-[#2563EB]/[0.03]' : ''
+                        } ${isWinner ? 'text-[#15803D] font-semibold' : 'text-[#17212B]'}`}
+                      >
+                        {isWinner && (
+                          <span className="inline-flex items-center mr-1 text-[#16A34A]" title="Best in comparison">
+                            <Check className="w-3 h-3" />
+                          </span>
+                        )}
+                        {row.render(ev)}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+
+      {/* Scenario List Table */}
       <Card padding="p-0" className="overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse min-w-[740px]">
+          <table className="w-full text-left border-collapse min-w-[780px]">
             <thead className="bg-[#F8FAFC] border-b border-[#E4E9EF] text-[11.5px] font-medium text-[#647181]">
               <tr>
+                <th className="px-4 h-9 w-16 text-center">Compare</th>
                 <th className="px-4 h-9">Scenario</th>
                 <th className="px-4 h-9 text-right">Output (t/h)</th>
                 <th className="px-4 h-9 text-right">Delta %</th>
@@ -178,12 +334,28 @@ export function ScenarioSimulationModule() {
               {scenarioEvaluations.map((ev) => {
                 const scn = scenarios.find((s) => s.id === ev.scenarioId);
                 const selected = ev.scenarioId === activeScenarioId;
+                const isCompared = compareIds.includes(ev.scenarioId);
                 return (
                   <tr
                     key={ev.scenarioId}
                     onClick={() => setActiveScenarioId(ev.scenarioId)}
                     className={`h-10 cursor-pointer transition-colors ${selected ? 'bg-[#2563EB]/[0.06]' : 'hover:bg-[#F5F7FA]'}`}
                   >
+                    <td
+                      className="px-4 text-center"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleCompare(ev.scenarioId);
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isCompared}
+                        onChange={() => {}}
+                        aria-label={`Compare ${ev.name}`}
+                        className="w-3.5 h-3.5 accent-[#2563EB] cursor-pointer"
+                      />
+                    </td>
                     <td className="px-4 font-medium text-[#17212B]">
                       {ev.name}
                       {scn && !scn.isPreset && (

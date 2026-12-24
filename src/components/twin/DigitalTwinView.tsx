@@ -1,9 +1,14 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
+  Activity,
+  AlertTriangle,
   Camera,
   ChevronDown,
   ChevronUp,
+  Cloud,
+  CloudLightning,
+  CloudRain,
   Eye,
   Hand,
   Layers,
@@ -14,6 +19,7 @@ import {
   RotateCcw,
   SlidersHorizontal,
   Sun,
+  SunMedium,
   Sunset,
   Tag,
   Truck,
@@ -21,7 +27,15 @@ import {
 } from 'lucide-react';
 import { useMine } from '../../context/MineContext';
 import { MATERIAL_LABELS, STATUS_LABELS } from '../../simulation/engine';
-import type { CameraMode, GraphicsQuality, LightingMode, SpatialLayerState } from '../../types/mine';
+import { HAZARD_PRESETS, WEATHER_EFFECTS } from '../../simulation/operations';
+import type {
+  CameraMode,
+  GraphicsQuality,
+  LightingMode,
+  RoadHazardKind,
+  SpatialLayerState,
+  WeatherMode,
+} from '../../types/mine';
 import { StatusText } from '../ui/Primitives';
 import { MineScene3D } from './MineScene3D';
 
@@ -39,6 +53,15 @@ const LIGHTING_OPTIONS: { id: LightingMode; label: string; icon: typeof Sun }[] 
   { id: 'dusk', label: 'Dusk', icon: Sunset },
   { id: 'night', label: 'Night', icon: Moon },
 ];
+
+const WEATHER_OPTIONS: { id: WeatherMode; label: string; icon: typeof SunMedium }[] = [
+  { id: 'clear', label: 'Clear', icon: SunMedium },
+  { id: 'overcast', label: 'Overcast', icon: Cloud },
+  { id: 'rain', label: 'Rain', icon: CloudRain },
+  { id: 'storm', label: 'Storm', icon: CloudLightning },
+];
+
+const HAZARD_KIND_LIST: RoadHazardKind[] = ['wet_slip', 'rockfall', 'speed_zone', 'grading'];
 
 const LAYER_META: { key: keyof SpatialLayerState; label: string; color: string; legend: string }[] = [
   { key: 'routes', label: 'Haul Routes & Flow', color: '#3B82F6', legend: 'Active corridors & animated arrows' },
@@ -77,6 +100,13 @@ export function DigitalTwinView() {
     setCameraMode,
     lightingMode,
     setLightingMode,
+    weatherMode,
+    setWeatherMode,
+    segmentHazards,
+    setSegmentHazard,
+    clearAllHazards,
+    liveEvents,
+    injectLiveEvent,
     showLabels3D,
     setShowLabels3D,
     layers,
@@ -99,13 +129,18 @@ export function DigitalTwinView() {
   } = useMine();
 
   const [dockExpanded, setDockExpanded] = useState(true);
-  const [activePopover, setActivePopover] = useState<'layers' | 'graphics' | 'fleet' | 'radio' | null>(null);
+  const [activePopover, setActivePopover] = useState<'layers' | 'graphics' | 'fleet' | 'radio' | 'events' | null>(null);
 
   const selectedUnit = selectedEquipmentId ? fleet.find((u) => u.id === selectedEquipmentId) ?? null : null;
   const selectedZone = selectedZoneId ? zones.find((z) => z.id === selectedZoneId) ?? null : null;
   const excavators = fleet.filter((u) => u.type === 'excavator');
 
   const activeLayerCount = Object.values(layers).filter(Boolean).length;
+  const activeHazardList = Object.values(segmentHazards);
+  const activeHazardCount = activeHazardList.length;
+  const selectedSegHazard = selectedSegment ? segmentHazards[selectedSegment.id] ?? null : null;
+  const weatherMeta = WEATHER_EFFECTS[weatherMode];
+  const criticalEventCount = liveEvents.filter((e) => e.severity === 'critical' || e.severity === 'warning').length;
 
   return (
     <div className="relative w-full h-full bg-[#11161C] text-[#EDF2F7] overflow-hidden select-none">
@@ -119,6 +154,8 @@ export function DigitalTwinView() {
         simSpeed={simSpeed}
         cameraMode={cameraMode}
         lightingMode={lightingMode}
+        weatherMode={weatherMode}
+        segmentHazards={segmentHazards}
         layers={layers}
         graphicsQuality={graphicsQuality}
         showLabels3D={showLabels3D}
@@ -132,8 +169,8 @@ export function DigitalTwinView() {
       />
 
       {/* Minimal Top-Left Workspace Title */}
-      <div className="pointer-events-none absolute top-4 left-4 z-10 flex flex-col gap-1 max-w-[calc(100vw-2rem)]">
-        <div className="inline-flex items-center gap-2 bg-[#19212A]/95 border border-[#303B47] rounded-[8px] px-3 py-1.5 pointer-events-auto">
+      <div className="pointer-events-none absolute top-4 left-4 z-10 flex flex-col gap-1.5 max-w-[calc(100vw-2rem)]">
+        <div className="inline-flex flex-wrap items-center gap-2 bg-[#19212A]/95 border border-[#303B47] rounded-[8px] px-3 py-1.5 pointer-events-auto">
           <span className="text-[12.5px] font-semibold tracking-[-0.01em] text-[#EDF2F7] whitespace-nowrap">
             3D Mine Digital Twin
           </span>
@@ -149,6 +186,27 @@ export function DigitalTwinView() {
           <span className="text-[11px] font-mono text-[#A8B3BF] hidden md:inline capitalize">
             {lightingMode}
           </span>
+          {weatherMode !== 'clear' && (
+            <>
+              <span className="text-[#4B5866]" aria-hidden="true">·</span>
+              <span className="text-[11px] font-mono text-[#38BDF8] whitespace-nowrap">
+                {weatherMeta.label} ({Math.round(weatherMeta.speedMultiplier * 100)}% spd)
+              </span>
+            </>
+          )}
+          {activeHazardCount > 0 && (
+            <>
+              <span className="text-[#4B5866]" aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={() => setActivePopover('events')}
+                className="inline-flex items-center gap-1 text-[11px] font-mono text-[#FBBF24] hover:text-[#FDE68A] cursor-pointer whitespace-nowrap"
+              >
+                <AlertTriangle className="w-3 h-3" />
+                <span>{activeHazardCount} Hazard{activeHazardCount > 1 ? 's' : ''}</span>
+              </button>
+            </>
+          )}
         </div>
         <div className="text-[11px] font-mono text-[#8B96A3] pl-1 hidden sm:block">
           Click unit, bench zone, or haul road segment · Press L for labels · Drag to orbit
@@ -388,11 +446,24 @@ export function DigitalTwinView() {
                     </div>
                     <div>
                       <div className="text-[10.5px] text-[#7C8997]">Rolling Resistance</div>
-                      <div className="font-mono text-[#EDF2F7]">{selectedSegment.rollingResistancePct}%</div>
+                      <div className="font-mono text-[#EDF2F7]">
+                        {(
+                          selectedSegment.rollingResistancePct +
+                          weatherMeta.rrDeltaPct +
+                          (selectedSegHazard ? selectedSegHazard.rrPenaltyPct : 0)
+                        ).toFixed(1)}%
+                      </div>
                     </div>
                     <div>
-                      <div className="text-[10.5px] text-[#7C8997]">Speed Limit</div>
-                      <div className="font-mono text-[#EDF2F7]">{selectedSegment.speedLimitKmh} km/h</div>
+                      <div className="text-[10.5px] text-[#7C8997]">Effective Speed Cap</div>
+                      <div className={`font-mono ${selectedSegHazard || weatherMode !== 'clear' ? 'text-[#FBBF24]' : 'text-[#EDF2F7]'}`}>
+                        {Math.round(
+                          Math.min(
+                            selectedSegment.speedLimitKmh,
+                            selectedSegHazard ? selectedSegHazard.speedCapKmh : selectedSegment.speedLimitKmh,
+                          ) * weatherMeta.speedMultiplier,
+                        )} km/h
+                      </div>
                     </div>
                     <div>
                       <div className="text-[10.5px] text-[#7C8997]">Roughness (IRI)</div>
@@ -402,11 +473,63 @@ export function DigitalTwinView() {
                       <div className="text-[10.5px] text-[#7C8997]">Risk Level</div>
                       <StatusText
                         dark
-                        label={selectedSegment.riskLevel}
-                        tone={selectedSegment.riskLevel === 'High' ? 'critical' : selectedSegment.riskLevel === 'Moderate' ? 'warning' : 'ok'}
+                        label={selectedSegHazard ? 'Hazard Active' : selectedSegment.riskLevel}
+                        tone={
+                          selectedSegHazard || selectedSegment.riskLevel === 'High'
+                            ? 'critical'
+                            : selectedSegment.riskLevel === 'Moderate'
+                              ? 'warning'
+                              : 'ok'
+                        }
                       />
                     </div>
                   </div>
+
+                  {/* Interactive Road Hazard & Temporary Speed Cap Controls */}
+                  <div className="pt-2.5 border-t border-[#303B47] space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-medium text-[#A8B3BF]">Road Hazard &amp; Speed Limit</span>
+                      {selectedSegHazard && (
+                        <button
+                          type="button"
+                          onClick={() => setSegmentHazard(selectedSegment.id, selectedSegment.routeId, null)}
+                          className="text-[10.5px] text-[#93C5FD] hover:underline cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {HAZARD_KIND_LIST.map((kind) => {
+                        const preset = HAZARD_PRESETS[kind];
+                        const isActive = selectedSegHazard?.kind === kind;
+                        return (
+                          <button
+                            key={kind}
+                            type="button"
+                            onClick={() =>
+                              setSegmentHazard(
+                                selectedSegment.id,
+                                selectedSegment.routeId,
+                                isActive ? null : kind,
+                              )
+                            }
+                            className={`px-2 py-1.5 rounded-[6px] text-left text-[11px] border cursor-pointer transition-colors ${
+                              isActive
+                                ? 'bg-[#D97706]/25 border-[#F59E0B] text-[#FDE68A]'
+                                : 'bg-[#202A35] border-[#303B47] text-[#CBD5E1] hover:bg-[#2A3746]'
+                            }`}
+                          >
+                            <div className="font-medium leading-tight">{preset.label}</div>
+                            <div className="text-[10px] font-mono text-[#8B96A3] mt-0.5">
+                              Cap {preset.speedCapKmh} km/h
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   <div className="pt-2 border-t border-[#303B47] font-mono text-[10.5px] text-[#8B96A3] space-y-0.5">
                     <div>Start: {selectedSegment.utmStart}</div>
                     <div>End: {selectedSegment.utmEnd}</div>
@@ -469,6 +592,93 @@ export function DigitalTwinView() {
                   </button>
                 );
               })}
+            </div>
+          </motion.div>
+        )}
+
+        {activePopover === 'events' && (
+          <motion.div
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 10 }}
+            transition={{ duration: 0.16 }}
+            className="absolute bottom-[82px] left-1/2 -translate-x-1/2 z-30 w-[372px] max-w-[94vw] bg-[#19212A] border border-[#303B47] rounded-[10px] shadow-2xl overflow-hidden"
+          >
+            <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-[#303B47]">
+              <div className="flex items-center gap-2">
+                <Activity className="w-3.5 h-3.5 text-[#38BDF8]" />
+                <span className="text-[12.5px] font-semibold text-[#EDF2F7]">Live Simulation Events</span>
+              </div>
+              <div className="flex items-center gap-2">
+                {activeHazardCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={clearAllHazards}
+                    className="text-[10.5px] text-[#93C5FD] hover:underline cursor-pointer"
+                  >
+                    Clear Hazards
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setActivePopover(null)}
+                  className="text-[#A8B3BF] hover:text-[#EDF2F7] cursor-pointer"
+                  aria-label="Close live events panel"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="px-3.5 py-2.5 border-b border-[#26303B] bg-[#151C24]">
+              <div className="text-[10.5px] font-medium text-[#8B96A3] mb-1.5">Inject Operational Event (Silent Visual Alert)</div>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { id: 'rain_squall' as const, label: 'Rain Squall' },
+                  { id: 'rockfall' as const, label: 'Rockfall' },
+                  { id: 'breakdown' as const, label: 'Breakdown' },
+                  { id: 'queue_surge' as const, label: 'Queue Surge' },
+                  { id: 'clear_all' as const, label: 'Restore All' },
+                ].map((act) => (
+                  <button
+                    key={act.id}
+                    type="button"
+                    onClick={() => injectLiveEvent(act.id)}
+                    className={`px-2 py-1 rounded-[6px] text-[11px] font-medium border cursor-pointer transition-colors ${
+                      act.id === 'clear_all'
+                        ? 'bg-[#14532D]/40 border-[#16A34A]/50 text-[#86EFAC] hover:bg-[#14532D]/70'
+                        : 'bg-[#202A35] border-[#303B47] text-[#EDF2F7] hover:bg-[#2A3746]'
+                    }`}
+                  >
+                    {act.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="max-h-[220px] overflow-y-auto dt-scroll divide-y divide-[#26303B]">
+              {liveEvents.map((ev) => (
+                <div key={ev.id} className="px-3.5 py-2 text-[11.5px]">
+                  <div className="flex items-center justify-between font-mono text-[10.5px] mb-0.5">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span
+                        className={
+                          ev.severity === 'critical'
+                            ? 'text-[#F87171]'
+                            : ev.severity === 'warning'
+                              ? 'text-[#FBBF24]'
+                              : 'text-[#93C5FD]'
+                        }
+                      >
+                        {ev.category}
+                      </span>
+                      {ev.unitId && <span className="text-[#CBD5E1]">{ev.unitId}</span>}
+                    </span>
+                    <span className="text-[#7C8997]">{ev.time}</span>
+                  </div>
+                  <div className="text-[#CBD5E1] leading-snug">{ev.message}</div>
+                </div>
+              ))}
             </div>
           </motion.div>
         )}
@@ -687,6 +897,31 @@ export function DigitalTwinView() {
               })}
             </div>
 
+            {/* Weather Mode Selector */}
+            <div className="flex items-center gap-0.5 pr-2 border-r border-[#303B47] shrink-0" role="group" aria-label="Weather mode">
+              {WEATHER_OPTIONS.map((opt) => {
+                const Icon = opt.icon;
+                const active = weatherMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setWeatherMode(opt.id)}
+                    title={`${opt.label} weather`}
+                    aria-label={`${opt.label} weather`}
+                    className={`inline-flex items-center gap-1 px-1.5 h-7 rounded-[6px] text-[11px] font-medium cursor-pointer transition-colors ${
+                      active
+                        ? 'bg-[#0284C7] text-white'
+                        : 'text-[#A8B3BF] hover:bg-[#202A35] hover:text-[#EDF2F7]'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    <span className="hidden 2xl:inline">{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
             {/* Camera Modes */}
             <div className="flex items-center gap-1 pr-2 border-r border-[#303B47] shrink-0">
               <Camera className="w-3.5 h-3.5 text-[#7C8997] mr-0.5 hidden xl:block" />
@@ -706,7 +941,7 @@ export function DigitalTwinView() {
               ))}
             </div>
 
-            {/* Labels, Layers, Units, Radio, Graphics */}
+            {/* Labels, Layers, Units, Events, Radio, Graphics */}
             <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
@@ -745,6 +980,23 @@ export function DigitalTwinView() {
               >
                 <Truck className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Units</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActivePopover((p) => (p === 'events' ? null : 'events'))}
+                aria-label="Live simulation events"
+                title="Live simulation events and hazard injector"
+                className={`relative inline-flex items-center gap-1 px-2 h-7 rounded-[6px] text-[11px] font-medium whitespace-nowrap cursor-pointer border transition-colors ${
+                  activePopover === 'events'
+                    ? 'bg-[#2563EB] border-[#2563EB] text-white'
+                    : 'bg-[#202A35] border-[#303B47] text-[#EDF2F7] hover:bg-[#2A3746]'
+                }`}
+              >
+                <Activity className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Events</span>
+                {criticalEventCount > 0 && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] ml-0.5" aria-hidden="true" />
+                )}
               </button>
               <button
                 type="button"

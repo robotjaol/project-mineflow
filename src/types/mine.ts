@@ -18,6 +18,10 @@ export type ModuleId =
 
 export type LightingMode = 'day' | 'dusk' | 'night';
 
+export type WeatherMode = 'clear' | 'overcast' | 'rain' | 'storm';
+
+export type RoadHazardKind = 'wet_slip' | 'rockfall' | 'speed_zone' | 'grading';
+
 export type DispatchAlgorithm = 'greedy' | 'mtw' | 'lp_flow' | 'dynamic_mf';
 
 export type EquipmentType = 'excavator' | 'truck' | 'dozer' | 'grader' | 'support';
@@ -84,6 +88,45 @@ export interface DispatchRadioEvent {
   unitId: string;
   event: string;
   tone: 'info' | 'ok' | 'warn';
+}
+
+export interface SegmentHazard {
+  segmentId: string;
+  routeId: string;
+  kind: RoadHazardKind;
+  speedCapKmh: number;
+  rrPenaltyPct: number;
+  label: string;
+  appliedAt: string;
+}
+
+export interface LiveOperationalEvent {
+  id: string;
+  time: string;
+  category: 'Weather' | 'Hazard' | 'Breakdown' | 'Delay' | 'Dispatch' | 'Maintenance';
+  severity: 'info' | 'warning' | 'critical';
+  unitId?: string;
+  message: string;
+}
+
+export interface ComponentRulItem {
+  id: string;
+  unitId: string;
+  model: string;
+  component: 'Engine' | 'Hydraulic Pump' | 'Transmission' | 'Tires' | 'Final Drive';
+  remainingHours: number;
+  lifePct: number;
+  urgency: 'Nominal' | 'Watch' | 'Urgent' | 'Critical';
+  recommendedWindow: string;
+  estimatedDowntimeH: number;
+}
+
+export interface ScheduledPmRecord {
+  id: string;
+  unitId: string;
+  component: string;
+  window: string;
+  scheduledAt: string;
 }
 
 export interface MaintenanceRecord {
