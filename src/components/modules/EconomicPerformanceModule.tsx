@@ -27,9 +27,9 @@ export function EconomicPerformanceModule() {
   const marginPerTonne = blendedValue - costPerTonne;
 
   const costBreakdown = [
-    { item: 'Haul Trucks', value: truckOpCost, color: '#17212B' },
+    { item: 'Haul Trucks', value: truckOpCost, color: '#1D1D1F' },
     { item: 'Excavators', value: exOpCost, color: '#334155' },
-    { item: 'Diesel Fuel', value: fuelExp, color: '#2563EB' },
+    { item: 'Diesel Fuel', value: fuelExp, color: '#0071E3' },
     { item: 'Support Fleet', value: supportOpCost, color: '#94A3B8' },
   ];
 
@@ -110,10 +110,10 @@ export function EconomicPerformanceModule() {
             <div className="h-[220px]">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={costBreakdown} layout="vertical" margin={{ top: 6, right: 20, left: 20, bottom: 0 }}>
-                  <CartesianGrid stroke="#EEF2F6" horizontal={false} />
-                  <XAxis type="number" tick={{ fill: '#647181', fontSize: 11 }} axisLine={{ stroke: '#E4E9EF' }} tickLine={false} />
-                  <YAxis type="category" dataKey="item" width={100} tick={{ fill: '#17212B', fontSize: 12 }} axisLine={false} tickLine={false} />
-                  <Tooltip formatter={(val) => `$${Number(val ?? 0).toLocaleString()}`} contentStyle={{ borderRadius: '8px', border: '1px solid #E4E9EF', fontSize: '12px' }} />
+                  <CartesianGrid stroke="#F2F2F7" horizontal={false} />
+                  <XAxis type="number" tick={{ fill: '#6E6E73', fontSize: 11 }} axisLine={{ stroke: '#E5E5EA' }} tickLine={false} />
+                  <YAxis type="category" dataKey="item" width={100} tick={{ fill: '#1D1D1F', fontSize: 12 }} axisLine={false} tickLine={false} />
+                  <Tooltip formatter={(val) => `$${Number(val ?? 0).toLocaleString()}`} contentStyle={{ borderRadius: '8px', border: '1px solid #E5E5EA', fontSize: '12px' }} />
                   <Bar dataKey="value" name="Shift cost" radius={[0, 3, 3, 0]} barSize={22}>
                     {costBreakdown.map((b) => (
                       <Cell key={b.item} fill={b.color} />
@@ -129,13 +129,13 @@ export function EconomicPerformanceModule() {
             <div className="h-[250px]">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={scenarioEcon} margin={{ top: 8, right: 10, left: -12, bottom: 26 }}>
-                  <CartesianGrid stroke="#EEF2F6" vertical={false} />
-                  <XAxis dataKey="name" angle={-18} textAnchor="end" interval={0} height={54} tick={{ fill: '#647181', fontSize: 10.5 }} axisLine={{ stroke: '#E4E9EF' }} tickLine={false} />
-                  <YAxis tick={{ fill: '#647181', fontSize: 11 }} axisLine={false} tickLine={false} unit="$" />
-                  <Tooltip contentStyle={{ borderRadius: '8px', border: '1px solid #E4E9EF', fontSize: '12px' }} />
+                  <CartesianGrid stroke="#F2F2F7" vertical={false} />
+                  <XAxis dataKey="name" angle={-18} textAnchor="end" interval={0} height={54} tick={{ fill: '#6E6E73', fontSize: 10.5 }} axisLine={{ stroke: '#E5E5EA' }} tickLine={false} />
+                  <YAxis tick={{ fill: '#6E6E73', fontSize: 11 }} axisLine={false} tickLine={false} unit="$" />
+                  <Tooltip contentStyle={{ borderRadius: '8px', border: '1px solid #E5E5EA', fontSize: '12px' }} />
                   <Legend wrapperStyle={{ fontSize: '11.5px' }} />
-                  <Bar dataKey="costPerTonne" name="Cost $/t" fill="#17212B" radius={[3, 3, 0, 0]} />
-                  <Bar dataKey="marginPerTonne" name="Margin $/t" fill="#2563EB" radius={[3, 3, 0, 0]} />
+                  <Bar dataKey="costPerTonne" name="Cost $/t" fill="#1D1D1F" radius={[3, 3, 0, 0]} />
+                  <Bar dataKey="marginPerTonne" name="Margin $/t" fill="#0071E3" radius={[3, 3, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>

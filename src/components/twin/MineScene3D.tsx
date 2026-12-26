@@ -2,14 +2,23 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { stepTruckSpacing, type RouteTruckState } from '../../simulation/dispatch';
 import { getPitTerrainHeight } from '../../simulation/engine';
 import {
+  AHS_PROFILES,
   HAZARD_PRESETS,
   WEATHER_EFFECTS,
+  classifyOreBlock,
   computeSegmentSpeedMultiplier,
+  computeTruckTkphAnalysis,
+  generateOreBlockModel,
 } from '../../simulation/operations';
 import type {
+  BayDetourTarget,
   CameraMode,
   EquipmentUnit,
   GraphicsQuality,
@@ -17,12 +26,12 @@ import type {
   HaulSegmentInfo,
   LightingMode,
   OperationalZone,
+  OreBlockCell,
   SegmentHazard,
   SpatialLayerState,
   WeatherMode,
 } from '../../types/mine';
 import {
-  createContactShadowTexture,
   createDozerMesh,
   createDrillBlastLayer,
   createExcavatorMesh,
@@ -33,8 +42,13 @@ import {
   createSharedMaterials,
   createSlopeHeatmapLayer,
   createSupportTankerMesh,
-  createTerrainTextures,
 } from './mineGeometry';
+import {
+  applyTerrainTriplanarPatch,
+  createAtmosphericSkyDome,
+  createPbrTextureSuite,
+  createSumpWaterSurface,
+} from './proceduralPbr';
 
 const _v1 = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
@@ -74,51 +88,51 @@ const LIGHTING_PRESETS: Record<
   }
 > = {
   day: {
-    bg: 0x4c6b8c,
-    fogDensity: 0.0024,
-    hemiSky: 0xf0f7ff,
-    hemiGround: 0x6b5c49,
-    hemiInt: 1.45,
-    sunColor: 0xfff8eb,
-    sunInt: 2.85,
-    sunPos: [110, 145, 72],
-    rimColor: 0x93c5fd,
-    rimInt: 0.65,
-    exposure: 1.24,
-    envInt: 0.95,
+    bg: 0x9ab8d8,
+    fogDensity: 0.0021,
+    hemiSky: 0xdff0ff,
+    hemiGround: 0x5c4f3d,
+    hemiInt: 0.88,
+    sunColor: 0xfff5e0,
+    sunInt: 2.35,
+    sunPos: [120, 138, 76],
+    rimColor: 0x8cc2ff,
+    rimInt: 0.48,
+    exposure: 0.96,
+    envInt: 0.62,
     coneOpacity: 0,
-    lampEmissive: 0.25,
+    lampEmissive: 0.3,
   },
   dusk: {
-    bg: 0x16202e,
-    fogDensity: 0.0038,
-    hemiSky: 0x8bb0e0,
-    hemiGround: 0x33241a,
-    hemiInt: 0.62,
-    sunColor: 0xffb978,
-    sunInt: 1.65,
-    sunPos: [96, 42, 74],
+    bg: 0x4f3d44,
+    fogDensity: 0.0033,
+    hemiSky: 0x9db0d6,
+    hemiGround: 0x36241a,
+    hemiInt: 0.56,
+    sunColor: 0xffa65c,
+    sunInt: 2.0,
+    sunPos: [135, 36, 72],
     rimColor: 0x4f8ee6,
     rimInt: 0.72,
-    exposure: 1.0,
-    envInt: 0.34,
-    coneOpacity: 0.1,
-    lampEmissive: 1.75,
+    exposure: 0.96,
+    envInt: 0.32,
+    coneOpacity: 0.14,
+    lampEmissive: 2.1,
   },
   night: {
-    bg: 0x050910,
-    fogDensity: 0.0052,
-    hemiSky: 0x26416b,
-    hemiGround: 0x0b0e12,
-    hemiInt: 0.24,
-    sunColor: 0x7ba4e0,
-    sunInt: 0.42,
-    sunPos: [-65, 95, -55],
+    bg: 0x0a1422,
+    fogDensity: 0.0045,
+    hemiSky: 0x2d4e7a,
+    hemiGround: 0x0d1218,
+    hemiInt: 0.28,
+    sunColor: 0x84aee8,
+    sunInt: 0.48,
+    sunPos: [-75, 105, -62],
     rimColor: 0x2563eb,
-    rimInt: 0.32,
-    exposure: 0.82,
-    envInt: 0.08,
-    coneOpacity: 0.24,
+    rimInt: 0.34,
+    exposure: 0.9,
+    envInt: 0.12,
+    coneOpacity: 0.28,
     lampEmissive: 3.4,
   },
 };
@@ -148,6 +162,12 @@ export interface MineScene3DProps {
   lightingMode: LightingMode;
   weatherMode?: WeatherMode;
   segmentHazards?: Record<string, SegmentHazard>;
+  ahsMode?: boolean;
+  oreCutoffGrade?: number;
+  ambientTempC?: number;
+  rollingResistancePct?: number;
+  tkphGovernorEnabled?: boolean;
+  detourUnits?: Record<string, BayDetourTarget>;
   layers: SpatialLayerState;
   graphicsQuality: GraphicsQuality;
   showLabels3D?: boolean;
@@ -157,9 +177,12 @@ export interface MineScene3DProps {
   onSelectEquipment: (id: string | null) => void;
   onSelectZone: (id: string | null) => void;
   onSelectSegment?: (seg: HaulSegmentInfo | null) => void;
+  onSelectBlock?: (block: OreBlockCell | null) => void;
   onSimTick?: (deltaMinutes: number) => void;
   compact?: boolean;
   onReady?: () => void;
+  dragMode?: 'orbit' | 'pan';
+  onReleaseCameraMode?: () => void;
 }
 
 export function MineScene3D(props: MineScene3DProps) {
@@ -177,17 +200,35 @@ export function MineScene3D(props: MineScene3DProps) {
   });
 
   const lastCameraModeRef = useRef<CameraMode>(props.cameraMode);
+  const skipNextPresetRef = useRef(false);
+  const controlsRef = useRef<OrbitControls | null>(null);
   const layerGroupsRef = useRef<Record<keyof SpatialLayerState, THREE.Group> | null>(null);
 
   useEffect(() => {
     if (lastCameraModeRef.current !== props.cameraMode) {
       lastCameraModeRef.current = props.cameraMode;
+      if (skipNextPresetRef.current) {
+        skipNextPresetRef.current = false;
+        return;
+      }
       const preset = CAMERA_PRESETS[props.cameraMode];
       camGoalRef.current.pos.set(...preset.pos);
       camGoalRef.current.target.set(...preset.target);
       camGoalRef.current.active = true;
     }
   }, [props.cameraMode]);
+
+  useEffect(() => {
+    const controls = controlsRef.current;
+    if (!controls) return;
+    const isPan = props.dragMode === 'pan';
+    controls.mouseButtons = isPan
+      ? { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }
+      : { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+    controls.touches = isPan
+      ? { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE }
+      : { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
+  }, [props.dragMode]);
 
   useEffect(() => {
     const groups = layerGroupsRef.current;
@@ -236,10 +277,17 @@ export function MineScene3D(props: MineScene3DProps) {
     renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored);
 
     const initLight = LIGHTING_PRESETS[propsRef.current.lightingMode];
+    const initWeather: WeatherMode = propsRef.current.weatherMode ?? 'clear';
     const scene = new THREE.Scene();
-    const bgColor = new THREE.Color(initLight.bg);
+
+    // Atmospheric Rayleigh/Mie sky dome with procedural FBM clouds & night stars
+    const skyDome = createAtmosphericSkyDome();
+    const initHorizonHex = skyDome.update(propsRef.current.lightingMode, initWeather, initLight.sunPos, 0);
+    scene.add(skyDome.mesh);
+
+    const bgColor = new THREE.Color(initHorizonHex);
     scene.background = bgColor;
-    const fog = new THREE.FogExp2(initLight.bg, initLight.fogDensity);
+    const fog = new THREE.FogExp2(initHorizonHex, initLight.fogDensity);
     scene.fog = fog;
 
     const pmrem = new THREE.PMREMGenerator(renderer);
@@ -248,23 +296,113 @@ export function MineScene3D(props: MineScene3DProps) {
     scene.environmentIntensity = initLight.envInt;
     pmrem.dispose();
 
-    const camera = new THREE.PerspectiveCamera(44, width / height, 0.5, 680);
+    const camera = new THREE.PerspectiveCamera(44, width / height, 0.5, 920);
     const initPreset = propsRef.current.compact
       ? { pos: [96, 72, 102] as [number, number, number], target: [2, -5, 0] as [number, number, number] }
       : CAMERA_PRESETS[propsRef.current.cameraMode];
     camera.position.set(...initPreset.pos);
 
     const controls = new OrbitControls(camera, renderer.domElement);
+    controlsRef.current = controls;
     controls.target.set(...initPreset.target);
     controls.enableDamping = !isSoftwareGl;
     controls.dampingFactor = 0.06;
-    controls.maxPolarAngle = Math.PI * 0.48;
-    controls.minDistance = 10;
-    controls.maxDistance = 265;
+    controls.enablePan = true;
+    controls.enableRotate = true;
+    controls.enableZoom = true;
+    // Ground-plane panning & cursor-centered zoom let users maneuver anywhere off-center
+    controls.screenSpacePanning = false;
+    controls.zoomToCursor = true;
+    controls.panSpeed = 1.25;
+    controls.rotateSpeed = 0.85;
+    controls.zoomSpeed = 1.15;
+    controls.minPolarAngle = 0.05;
+    controls.maxPolarAngle = Math.PI * 0.495;
+    controls.minDistance = 4;
+    controls.maxDistance = 420;
+    const initPan = propsRef.current.dragMode === 'pan';
+    controls.mouseButtons = initPan
+      ? { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }
+      : { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+    controls.touches = initPan
+      ? { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE }
+      : { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
     controls.update();
 
-    const onControlStart = () => { camGoalRef.current.active = false; };
+    const releaseAutoCamera = () => {
+      camGoalRef.current.active = false;
+      const mode = propsRef.current.cameraMode;
+      if ((mode === 'cinematic' || mode === 'tracking') && !propsRef.current.compact) {
+        skipNextPresetRef.current = true;
+        propsRef.current.onReleaseCameraMode?.();
+      }
+    };
+    const onControlStart = () => {
+      releaseAutoCamera();
+    };
     controls.addEventListener('start', onControlStart);
+
+    const onContextMenu = (e: MouseEvent) => {
+      e.preventDefault();
+    };
+    renderer.domElement.addEventListener('contextmenu', onContextMenu);
+
+    // Free-roam keyboard movement (WASD / Arrows / Q / E) for non-compact Digital Twin
+    const heldKeys = new Set<string>();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (propsRef.current.compact) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const code = e.code;
+      if (
+        code === 'KeyW' ||
+        code === 'KeyA' ||
+        code === 'KeyS' ||
+        code === 'KeyD' ||
+        code === 'KeyQ' ||
+        code === 'KeyE' ||
+        code === 'ArrowUp' ||
+        code === 'ArrowDown' ||
+        code === 'ArrowLeft' ||
+        code === 'ArrowRight'
+      ) {
+        if (code.startsWith('Arrow')) e.preventDefault();
+        heldKeys.add(code);
+        releaseAutoCamera();
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      heldKeys.delete(e.code);
+    };
+    const onWindowBlur = () => {
+      heldKeys.clear();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onWindowBlur);
+
+    // Optional GPU post-processing pipeline (strictly skipped on software GL / non-high quality)
+    const useBloom = !isSoftwareGl && propsRef.current.graphicsQuality === 'high';
+    let composer: EffectComposer | null = null;
+    let bloomPass: UnrealBloomPass | null = null;
+    if (useBloom) {
+      composer = new EffectComposer(renderer);
+      composer.setPixelRatio(basePixelRatio);
+      composer.setSize(width, height);
+      composer.addPass(new RenderPass(scene, camera));
+      bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.18, 0.36, 0.96);
+      composer.addPass(bloomPass);
+      composer.addPass(new OutputPass());
+    }
 
     // Dynamic Day / Dusk / Night lighting rig
     const hemi = new THREE.HemisphereLight(initLight.hemiSky, initLight.hemiGround, initLight.hemiInt);
@@ -272,18 +410,19 @@ export function MineScene3D(props: MineScene3DProps) {
 
     const sunKey = new THREE.DirectionalLight(initLight.sunColor, initLight.sunInt);
     sunKey.position.set(...initLight.sunPos);
-    sunKey.castShadow = !isSoftwareGl;
-    sunKey.shadow.mapSize.width = 1024;
-    sunKey.shadow.mapSize.height = 1024;
+    sunKey.castShadow = !isSoftwareGl && propsRef.current.graphicsQuality !== 'low';
+    sunKey.shadow.mapSize.width = 2048;
+    sunKey.shadow.mapSize.height = 2048;
     sunKey.shadow.camera.near = 20;
-    sunKey.shadow.camera.far = 320;
-    const d = 112;
+    sunKey.shadow.camera.far = 360;
+    sunKey.shadow.radius = 3.0;
+    const d = 108;
     sunKey.shadow.camera.left = -d;
     sunKey.shadow.camera.right = d;
     sunKey.shadow.camera.top = d;
     sunKey.shadow.camera.bottom = -d;
-    sunKey.shadow.bias = -0.0005;
-    sunKey.shadow.normalBias = 0.03;
+    sunKey.shadow.bias = -0.00045;
+    sunKey.shadow.normalBias = 0.04;
     scene.add(sunKey);
 
     const rimLight = new THREE.DirectionalLight(initLight.rimColor, initLight.rimInt);
@@ -291,43 +430,82 @@ export function MineScene3D(props: MineScene3DProps) {
     scene.add(rimLight);
 
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
-    const { bumpMap, roughnessMap, dustTex, hazardTex } = createTerrainTextures(maxAniso);
-    const shadowTex = createContactShadowTexture();
-    const mats = createSharedMaterials(shadowTex, hazardTex);
+    const pbr = createPbrTextureSuite(maxAniso);
+    const { dustTex } = pbr;
+    const mats = createSharedMaterials(pbr);
     mats.headlightCone.opacity = initLight.coneOpacity;
     mats.headlightCone.visible = initLight.coneOpacity > 0.01;
+    const initFloodOp =
+      propsRef.current.lightingMode === 'night' ? 0.22 : propsRef.current.lightingMode === 'dusk' ? 0.1 : 0;
+    mats.floodlightCone.uniforms.uOpacity.value = initFloodOp;
+    mats.floodlightCone.visible = initFloodOp > 0.005;
+    mats.interiorGlass.emissiveIntensity =
+      propsRef.current.lightingMode === 'night' ? 1.55 : propsRef.current.lightingMode === 'dusk' ? 0.95 : 0.25;
 
-    // 1. Terraced open-pit terrain mesh with geological strata vertex colors
-    const terrainSize = 315;
-    const segs = 136;
+    // 1. Terraced open-pit terrain mesh with hydraulic-inspired outer relief, crevice AO & triplanar rock strata
+    const outerHillOffset = (vx: number, vz: number) => {
+      const rNorm = Math.hypot(vx * 0.9, vz * 1.12);
+      if (rNorm <= 78) return 0;
+      const blend = Math.min(1, (rNorm - 78) / 28);
+      // Avoid distorting workshop (-68,-32), crusher (68,0), and stockpile footprints
+      const nearWs = Math.hypot(vx + 68, vz + 32) < 22 ? 0 : 1;
+      const nearCr = Math.hypot(vx - 68, vz) < 24 ? 0 : 1;
+      const ang = Math.atan2(vz, vx);
+      const ridge =
+        Math.sin(vx * 0.065) * Math.cos(vz * 0.058) * 3.4 +
+        Math.sin(ang * 11 + rNorm * 0.06) * 1.15 +
+        Math.sin(vx * 0.16 + vz * 0.13) * 0.85;
+      return Math.max(-1.4, ridge + 1.8) * blend * blend * nearWs * nearCr;
+    };
+
+    const getSceneSurfaceY = (vx: number, vz: number) =>
+      getPitTerrainHeight(vx, vz, propsRef.current.benchCount) + outerHillOffset(vx, vz);
+
+    const terrainSize = 350;
+    const segs = 148;
     const terrainGeo = new THREE.PlaneGeometry(terrainSize, terrainSize, segs, segs);
     terrainGeo.rotateX(-Math.PI / 2);
 
     const posAttr = terrainGeo.attributes.position as THREE.BufferAttribute;
+    const uvAttr = terrainGeo.attributes.uv as THREE.BufferAttribute;
+    terrainGeo.setAttribute('uv1', new THREE.BufferAttribute(new Float32Array(uvAttr.array), 2));
     const colors = new Float32Array(posAttr.count * 3);
     const cTemp = new THREE.Color();
+    const benchN = propsRef.current.benchCount;
 
     for (let i = 0; i < posAttr.count; i++) {
       const vx = posAttr.getX(i);
       const vz = posAttr.getZ(i);
-      const vy = getPitTerrainHeight(vx, vz, propsRef.current.benchCount);
+      const vy = getSceneSurfaceY(vx, vz);
       posAttr.setY(i, vy);
+
+      // Compute vertex crevice ambient occlusion (darkens concave bench toes, highlights crests)
+      const hAvg =
+        (getSceneSurfaceY(vx + 2.8, vz) +
+          getSceneSurfaceY(vx - 2.8, vz) +
+          getSceneSurfaceY(vx, vz + 2.8) +
+          getSceneSurfaceY(vx, vz - 2.8)) *
+        0.25;
+      const cavity = hAvg - vy; // positive inside concave bench toes/gullies
+      const aoFactor = Math.max(0.58, Math.min(1.08, 1.0 - cavity * 0.16));
 
       const rNorm = Math.hypot(vx * 0.9, vz * 1.12);
       if (vy < -15.8) {
-        cTemp.setHex(0x28313a); // deep shale floor
+        cTemp.setHex(0x313a43); // deep damp shale floor
       } else if (vy < -7) {
         const stripe = Math.sin(vy * 2.1) * 0.04;
-        cTemp.setHex(0x52483e).offsetHSL(0, 0, stripe); // coal/ore benches
+        cTemp.setHex(0x635547).offsetHSL(0, 0, stripe); // lower ore benches
       } else if (vy < 4) {
         const stripe = Math.sin(vy * 1.7) * 0.045;
-        cTemp.setHex(0x6c5a46).offsetHSL(0, 0, stripe); // mid sandstone/overburden
+        cTemp.setHex(0x826950).offsetHSL(0, 0, stripe); // mid sandstone/overburden
       } else if (rNorm < 74) {
-        cTemp.setHex(0x5a4e3f); // upper terrace
+        cTemp.setHex(0x73624d); // upper bench terrace
       } else {
-        const fade = Math.min(1, (rNorm - 74) / 68);
-        cTemp.setHex(0x3a413a).lerp(new THREE.Color(0x1a2026), fade * 0.72);
+        const fade = Math.min(1, (rNorm - 74) / 72);
+        // Transition cleanly from dry overburden into rich olive-pine rim hillside
+        cTemp.setHex(0x645945).lerp(new THREE.Color(0x2f412a), fade * 0.9);
       }
+      cTemp.multiplyScalar(aoFactor);
       colors[i * 3] = cTemp.r;
       colors[i * 3 + 1] = cTemp.g;
       colors[i * 3 + 2] = cTemp.b;
@@ -335,14 +513,19 @@ export function MineScene3D(props: MineScene3DProps) {
     terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     terrainGeo.computeVertexNormals();
 
+    const terrainUniforms = { uWetness: { value: WEATHER_EFFECTS[initWeather].roadWetness } };
     const terrainMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.92,
-      metalness: 0.04,
-      bumpMap,
-      bumpScale: 0.42,
-      roughnessMap,
+      map: pbr.terrain.map,
+      normalMap: pbr.terrain.normalMap,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: pbr.terrain.roughnessMap,
+      aoMap: pbr.terrain.aoMap,
+      aoMapIntensity: 0.72,
+      roughness: 0.94,
+      metalness: 0.03,
     });
+    applyTerrainTriplanarPatch(terrainMat, terrainUniforms);
     const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
     terrainMesh.receiveShadow = true;
     scene.add(terrainMesh);
@@ -350,28 +533,37 @@ export function MineScene3D(props: MineScene3DProps) {
     const datumGrid = new THREE.GridHelper(320, 32, 0x263240, 0x1a232d);
     datumGrid.position.y = -18.2;
     (datumGrid.material as THREE.Material).transparent = true;
-    (datumGrid.material as THREE.Material).opacity = 0.24;
+    (datumGrid.material as THREE.Material).opacity = 0.2;
     scene.add(datumGrid);
 
-    // 2. Pit floor dewatering sump pond
-    const sumpMat = new THREE.MeshPhysicalMaterial({
-      color: 0x1d4e68,
-      roughness: 0.14,
-      metalness: 0.15,
-      transparent: true,
-      opacity: 0.88,
-      clearcoat: 0.9,
-    });
-    const sumpMesh = new THREE.Mesh(new THREE.CircleGeometry(10.8, 30), sumpMat);
-    sumpMesh.rotation.x = -Math.PI / 2;
-    sumpMesh.position.set(3, -17.65, -2);
-    scene.add(sumpMesh);
+    // 2. Animated GLSL dewatering sump pond (waves, Fresnel sky reflection, caustics, rain ripples)
+    const sumpWater = createSumpWaterSurface();
+    scene.add(sumpWater.mesh);
 
-    // 3. Instanced perimeter rocks & bench boulders
-    const rockGeo = new THREE.DodecahedronGeometry(1.1, 0);
-    const rockMat = new THREE.MeshStandardMaterial({ color: 0x5c5347, roughness: 0.94, metalness: 0.03 });
-    const rockCount = 92;
+    // 3. Context-aware procedural asset scattering: fractured talus boulders, outer-rim trees/scrub
+    const rockGeo = new THREE.IcosahedronGeometry(1.0, 1);
+    const rPos = rockGeo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < rPos.count; i++) {
+      const rx = rPos.getX(i);
+      const ry = rPos.getY(i);
+      const rz = rPos.getZ(i);
+      const n = 1.0 + Math.sin(rx * 3.7 + ry * 2.1) * 0.16 + Math.cos(rz * 4.3 - rx * 1.9) * 0.14;
+      rPos.setXYZ(i, rx * n, ry * n * 0.72, rz * n);
+    }
+    rockGeo.computeVertexNormals();
+    const rockMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: pbr.terrain.map,
+      normalMap: pbr.terrain.normalMap,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughnessMap: pbr.terrain.roughnessMap,
+      roughness: 0.94,
+      metalness: 0.04,
+    });
+    const rockCount = 210;
     const rocks = new THREE.InstancedMesh(rockGeo, rockMat, rockCount);
+    rocks.castShadow = true;
+    rocks.receiveShadow = true;
     const dummy = new THREE.Object3D();
     let rSeed = 9001;
     const rRand = () => {
@@ -380,23 +572,102 @@ export function MineScene3D(props: MineScene3DProps) {
     };
     const tint = new THREE.Color();
     for (let i = 0; i < rockCount; i++) {
-      const ang = (i / rockCount) * Math.PI * 2 + rRand() * 0.25;
-      const dist = 50 + rRand() * 62;
-      const rx = Math.cos(ang) * dist;
-      const rz = Math.sin(ang) * dist;
-      const ry = getPitTerrainHeight(rx, rz, propsRef.current.benchCount);
-      const s = 0.65 + rRand() * 1.45;
-      dummy.position.set(rx, ry + s * 0.35, rz);
-      dummy.rotation.set(rRand() * Math.PI, rRand() * Math.PI, 0);
-      dummy.scale.set(s * (0.9 + rRand() * 0.3), s * 0.62, s * (0.85 + rRand() * 0.35));
+      const isTalus = i < 120;
+      const ang = rRand() * Math.PI * 2;
+      const dist = isTalus ? 24 + rRand() * 44 : 62 + rRand() * 78;
+      const rx = Math.cos(ang) * dist * 1.08;
+      const rz = Math.sin(ang) * dist * 0.92;
+      const ry = getSceneSurfaceY(rx, rz);
+      const s = isTalus ? 0.42 + rRand() * 0.78 : 0.68 + rRand() * 1.55;
+      dummy.position.set(rx, ry + s * 0.06, rz);
+      dummy.rotation.set(rRand() * Math.PI, rRand() * Math.PI, rRand() * 0.6);
+      dummy.scale.set(s * (0.9 + rRand() * 0.4), s * (0.62 + rRand() * 0.3), s * (0.85 + rRand() * 0.4));
       dummy.updateMatrix();
       rocks.setMatrixAt(i, dummy.matrix);
-      tint.setHSL(0.08, 0.14, 0.26 + rRand() * 0.18);
+      tint.setHSL(0.08 + (rRand() - 0.5) * 0.03, 0.16, 0.32 + rRand() * 0.16, THREE.SRGBColorSpace);
       rocks.setColorAt(i, tint);
     }
     rocks.instanceMatrix.needsUpdate = true;
     if (rocks.instanceColor) rocks.instanceColor.needsUpdate = true;
+    rocks.computeBoundingSphere();
     scene.add(rocks);
+
+    // Outer-rim multi-tier conifer pine groves (avoiding crusher, workshop, and stockpiles)
+    const trunkGeo = new THREE.CylinderGeometry(0.14, 0.25, 2.0, 6);
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3b2d21, roughness: 0.96, envMapIntensity: 0.25 });
+    const crownLowGeo = new THREE.ConeGeometry(1.55, 2.6, 7);
+    const crownHighGeo = new THREE.ConeGeometry(1.08, 2.4, 7);
+    const crownMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      normalMap: pbr.terrain.normalMap,
+      normalScale: new THREE.Vector2(0.4, 0.4),
+      roughness: 0.96,
+      metalness: 0.0,
+      envMapIntensity: 0.28,
+    });
+    const treeCount = 135;
+    const treeTrunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
+    const treeLow = new THREE.InstancedMesh(crownLowGeo, crownMat, treeCount);
+    const treeHigh = new THREE.InstancedMesh(crownHighGeo, crownMat, treeCount);
+    treeLow.castShadow = true;
+    treeLow.receiveShadow = true;
+    treeHigh.castShadow = true;
+    treeHigh.receiveShadow = true;
+    let placedTrees = 0;
+    for (let attempt = 0; attempt < 600 && placedTrees < treeCount; attempt++) {
+      const ang = rRand() * Math.PI * 2;
+      const dist = 84 + rRand() * 68;
+      const tx = Math.cos(ang) * dist;
+      const tz = Math.sin(ang) * dist;
+      // Keep clear of facilities & stockpiles
+      if (Math.hypot(tx + 68, tz + 32) < 28) continue;
+      if (Math.hypot(tx - 68, tz) < 28) continue;
+      if (Math.hypot(tx + 74, tz - 30) < 17) continue;
+      if (Math.hypot(tx - 82, tz - 22) < 17) continue;
+      if (Math.hypot(tx - 58, tz + 50) < 16) continue;
+      const ty = getSceneSurfaceY(tx, tz);
+      const sc = 0.68 + rRand() * 0.92;
+      const yaw = rRand() * Math.PI * 2;
+
+      dummy.position.set(tx, ty + 0.85 * sc, tz);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(sc, sc, sc);
+      dummy.updateMatrix();
+      treeTrunks.setMatrixAt(placedTrees, dummy.matrix);
+
+      dummy.position.set(tx, ty + 2.25 * sc, tz);
+      dummy.rotation.set(0, yaw + 0.4, 0);
+      dummy.scale.set(sc * (0.9 + rRand() * 0.25), sc * (0.9 + rRand() * 0.3), sc * (0.9 + rRand() * 0.25));
+      dummy.updateMatrix();
+      treeLow.setMatrixAt(placedTrees, dummy.matrix);
+
+      dummy.position.set(tx, ty + 3.65 * sc, tz);
+      dummy.rotation.set(0, yaw + 1.1, 0);
+      dummy.scale.set(sc * (0.85 + rRand() * 0.22), sc * (0.88 + rRand() * 0.28), sc * (0.85 + rRand() * 0.22));
+      dummy.updateMatrix();
+      treeHigh.setMatrixAt(placedTrees, dummy.matrix);
+
+      tint.setHSL(0.32 + (rRand() - 0.5) * 0.06, 0.34 + rRand() * 0.14, 0.19 + rRand() * 0.09, THREE.SRGBColorSpace);
+      treeLow.setColorAt(placedTrees, tint);
+      tint.offsetHSL(0.01, 0.02, 0.04);
+      treeHigh.setColorAt(placedTrees, tint);
+      placedTrees++;
+    }
+    treeTrunks.count = placedTrees;
+    treeLow.count = placedTrees;
+    treeHigh.count = placedTrees;
+    treeTrunks.instanceMatrix.needsUpdate = true;
+    treeLow.instanceMatrix.needsUpdate = true;
+    treeHigh.instanceMatrix.needsUpdate = true;
+    if (treeLow.instanceColor) treeLow.instanceColor.needsUpdate = true;
+    if (treeHigh.instanceColor) treeHigh.instanceColor.needsUpdate = true;
+    treeTrunks.computeBoundingSphere();
+    treeLow.computeBoundingSphere();
+    treeHigh.computeBoundingSphere();
+    scene.add(treeTrunks);
+    scene.add(treeLow);
+    scene.add(treeHigh);
+    void benchN;
 
     // 4. Industrial facilities + animated conveyor ore lumps + light masts + radar dish
     const infra = createMineInfrastructure(mats, propsRef.current.benchCount);
@@ -422,14 +693,16 @@ export function MineScene3D(props: MineScene3DProps) {
       const curve = new THREE.CatmullRomCurve3(snappedPts, true, 'catmullrom', 0.35);
       routeCurves.set(rt.id, curve);
 
-      // Terrain-hugging compacted haul road ribbon mesh (flat cross-section following bench slopes)
+      // Terrain-hugging compacted haul road ribbon mesh with UVs for dual tire-track PBR texture
       const roadSegs = 128;
       const halfW = 2.6;
       const positions = new Float32Array((roadSegs + 1) * 2 * 3);
+      const roadUvs = new Float32Array((roadSegs + 1) * 2 * 2);
       const indices: number[] = [];
       const pCur = new THREE.Vector3();
       const pNext = new THREE.Vector3();
       const side = new THREE.Vector3();
+      const bollardMatrices: THREE.Matrix4[] = [];
       for (let i = 0; i <= roadSegs; i++) {
         const t = (i % roadSegs) / roadSegs;
         curve.getPointAt(t, pCur);
@@ -450,13 +723,33 @@ export function MineScene3D(props: MineScene3DProps) {
         positions[base + 3] = rx;
         positions[base + 4] = ry;
         positions[base + 5] = rz;
+
+        const uvBase = i * 4;
+        const vCoord = i / roadSegs;
+        roadUvs[uvBase] = 0;
+        roadUvs[uvBase + 1] = vCoord;
+        roadUvs[uvBase + 2] = 1;
+        roadUvs[uvBase + 3] = vCoord;
+
         if (i < roadSegs) {
           const v = i * 2;
           indices.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
         }
+        // Place reflective roadside delineator bollards every 8 segments on outer berm
+        if (i < roadSegs && i % 8 === 0) {
+          const bx = pCur.x + nx * (halfW + 0.48);
+          const bz = pCur.z + nz * (halfW + 0.48);
+          const by = getPitTerrainHeight(bx, bz, propsRef.current.benchCount);
+          dummy.position.set(bx, by + 0.55, bz);
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.set(1, 1, 1);
+          dummy.updateMatrix();
+          bollardMatrices.push(dummy.matrix.clone());
+        }
       }
       const roadGeo = new THREE.BufferGeometry();
       roadGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      roadGeo.setAttribute('uv', new THREE.BufferAttribute(roadUvs, 2));
       roadGeo.setIndex(indices);
       roadGeo.computeVertexNormals();
       const roadMat = mats.haulRoad.clone();
@@ -465,6 +758,25 @@ export function MineScene3D(props: MineScene3DProps) {
       const roadMesh = new THREE.Mesh(roadGeo, roadMat);
       roadMesh.receiveShadow = true;
       scene.add(roadMesh);
+
+      if (bollardMatrices.length > 0) {
+        const postGeo = new THREE.CylinderGeometry(0.08, 0.1, 1.0, 6);
+        const posts = new THREE.InstancedMesh(postGeo, mats.steelMid, bollardMatrices.length);
+        const capGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.2, 6);
+        const caps = new THREE.InstancedMesh(capGeo, mats.beaconAmber, bollardMatrices.length);
+        for (let b = 0; b < bollardMatrices.length; b++) {
+          posts.setMatrixAt(b, bollardMatrices[b]);
+          _mat4.copy(bollardMatrices[b]);
+          _mat4.elements[13] += 0.52;
+          caps.setMatrixAt(b, _mat4);
+        }
+        posts.instanceMatrix.needsUpdate = true;
+        caps.instanceMatrix.needsUpdate = true;
+        posts.computeBoundingSphere();
+        caps.computeBoundingSphere();
+        scene.add(posts);
+        scene.add(caps);
+      }
 
       // Clickable segment markers (6 discrete engineering segments per haul loop) + hazard beacon groups
       const segCount = 6;
@@ -594,7 +906,153 @@ export function MineScene3D(props: MineScene3DProps) {
       gisGrid: createGisGridLayer(propsRef.current.benchCount),
       slopeHeatmap: createSlopeHeatmapLayer(propsRef.current.benchCount),
       drillBlast: createDrillBlastLayer(propsRef.current.benchCount),
+      blockModel: new THREE.Group(),
+      trolleyRamp: new THREE.Group(),
     };
+
+    // Layer: Overhead Trolley-Assist Catenary Ramp along primary uphill haul RT-01
+    {
+      const trolleyRoute = propsRef.current.routes.find((r) => r.id === 'RT-01') ?? propsRef.current.routes[0];
+      if (trolleyRoute && trolleyRoute.waypoints.length >= 2) {
+        const benches = propsRef.current.benchCount;
+        const pts = trolleyRoute.waypoints.map((w) => {
+          const gy = getPitTerrainHeight(w[0], w[2], benches);
+          return new THREE.Vector3(w[0], Math.max(gy, w[1]), w[2]);
+        });
+        const tCurve = new THREE.CatmullRomCurve3(pts, true);
+        const steelMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.45, metalness: 0.72 });
+        const footingMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9, metalness: 0.05 });
+        const wireMat = new THREE.MeshStandardMaterial({
+          color: 0xf59e0b,
+          emissive: 0xd97706,
+          emissiveIntensity: 1.4,
+          roughness: 0.25,
+          metalness: 0.85,
+        });
+        const insMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 0.8, roughness: 0.2 });
+
+        const wireLeftPts: THREE.Vector3[] = [];
+        const wireRightPts: THREE.Vector3[] = [];
+        const tStart = 0.07;
+        const tEnd = 0.46;
+        const mastCount = 7;
+
+        for (let m = 0; m < mastCount; m++) {
+          const t = tStart + (tEnd - tStart) * (m / (mastCount - 1));
+          const p = tCurve.getPointAt(t);
+          const pNext = tCurve.getPointAt((t + 0.01) % 1);
+          const gy = getPitTerrainHeight(p.x, p.z, benches);
+          p.y = Math.max(gy, p.y);
+          const dir = _v3.subVectors(pNext, p).setY(0).normalize();
+          const right = new THREE.Vector3(-dir.z, 0, dir.x);
+          const halfSpan = 3.8;
+          const wireHeight = 7.4;
+
+          const mastGroup = new THREE.Group();
+          mastGroup.position.copy(p);
+          mastGroup.rotation.y = Math.atan2(dir.x, dir.z);
+
+          // Twin portal H-masts with concrete footings
+          [-halfSpan, halfSpan].forEach((side) => {
+            const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, wireHeight + 0.9, 6), steelMat);
+            pole.position.set(side, (wireHeight + 0.9) * 0.5, 0);
+            mastGroup.add(pole);
+            const footing = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.5, 0.9), footingMat);
+            footing.position.set(side, 0.25, 0);
+            mastGroup.add(footing);
+          });
+
+          // Overhead cross-arm & energized insulator pins
+          const beam = new THREE.Mesh(new THREE.BoxGeometry(halfSpan * 2 + 0.8, 0.24, 0.24), steelMat);
+          beam.position.set(0, wireHeight + 0.55, 0);
+          mastGroup.add(beam);
+
+          [-1.25, 1.25].forEach((wx) => {
+            const ins = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 0.52, 6), insMat);
+            ins.position.set(wx, wireHeight + 0.2, 0);
+            mastGroup.add(ins);
+          });
+          layerGroups.trolleyRamp.add(mastGroup);
+
+          wireLeftPts.push(new THREE.Vector3(p.x, p.y + wireHeight, p.z).addScaledVector(right, -1.25));
+          wireRightPts.push(new THREE.Vector3(p.x, p.y + wireHeight, p.z).addScaledVector(right, 1.25));
+        }
+
+        // Energized twin overhead catenary contact lines
+        [wireLeftPts, wireRightPts].forEach((wPts) => {
+          const wCurve = new THREE.CatmullRomCurve3(wPts, false);
+          const wireMesh = new THREE.Mesh(new THREE.TubeGeometry(wCurve, 40, 0.085, 6, false), wireMat);
+          layerGroups.trolleyRamp.add(wireMesh);
+        });
+
+        // Compact Rectifier Substation Kiosk beside start of ramp
+        const subP = tCurve.getPointAt(tStart);
+        const subGy = getPitTerrainHeight(subP.x + 7.5, subP.z - 2.0, benches);
+        const subGroup = new THREE.Group();
+        subGroup.position.set(subP.x + 7.5, subGy, subP.z - 2.0);
+        const kiosk = new THREE.Mesh(new THREE.BoxGeometry(4.4, 2.8, 3.0), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55, metalness: 0.45 }));
+        kiosk.position.y = 1.4;
+        subGroup.add(kiosk);
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.35, 3.1), wireMat);
+        stripe.position.y = 2.4;
+        subGroup.add(stripe);
+        layerGroups.trolleyRamp.add(subGroup);
+      }
+    }
+
+    // Layer: Interactive 3D Geological Ore Grade Block Model (muted earth-to-gold gradient)
+    const oreBlocks = generateOreBlockModel(propsRef.current.benchCount);
+    const blockH = 4.4;
+    const blockGeo = new THREE.BoxGeometry(9.4, blockH, 9.4);
+    const blockMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.72,
+      metalness: 0.14,
+      transparent: true,
+      opacity: 0.86,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    });
+    const blockInst = new THREE.InstancedMesh(blockGeo, blockMat, Math.max(1, oreBlocks.length));
+    blockInst.castShadow = false;
+    blockInst.receiveShadow = true;
+    blockInst.renderOrder = 2;
+    blockInst.userData = { entityType: 'blockModel', blocks: oreBlocks };
+    const _blkColor = new THREE.Color();
+    const _blkScale = new THREE.Vector3();
+    let lastCutoffApplied = -1;
+    const syncBlockColors = (cutoffGt: number) => {
+      const benches = propsRef.current.benchCount;
+      for (let i = 0; i < oreBlocks.length; i++) {
+        const b = oreBlocks[i];
+        const cls = classifyOreBlock(b.gradeGt, cutoffGt);
+        _blkColor.setHex(cls.colorHex);
+        blockInst.setColorAt(i, _blkColor);
+        const sY = cls.isOre ? 0.58 + Math.min(0.95, Math.max(0, b.gradeGt - cutoffGt) * 0.75) : 0.22;
+        const sXZ = cls.isOre ? 0.96 : 0.68;
+        const groundY = getPitTerrainHeight(b.x, b.z, benches);
+        _blkScale.set(sXZ, sY, sXZ);
+        _v1.set(b.x, groundY + (blockH * sY) * 0.5 + 0.12, b.z);
+        _mat4.compose(_v1, _quat, _blkScale);
+        blockInst.setMatrixAt(i, _mat4);
+      }
+      if (blockInst.instanceColor) blockInst.instanceColor.needsUpdate = true;
+      blockInst.instanceMatrix.needsUpdate = true;
+    };
+    syncBlockColors(propsRef.current.oreCutoffGrade ?? 0.75);
+    lastCutoffApplied = propsRef.current.oreCutoffGrade ?? 0.75;
+    layerGroups.blockModel.add(blockInst);
+    interactables.push(blockInst);
+
+    // Pre-allocated live detour route line for trucks routed to Fuel/Workshop Bay
+    const DETOUR_MAX_VERTS = 24;
+    const detourLineGeo = new THREE.BufferGeometry();
+    const detourPositions = new Float32Array(DETOUR_MAX_VERTS * 3);
+    detourLineGeo.setAttribute('position', new THREE.BufferAttribute(detourPositions, 3));
+    const detourLineMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.9 });
+    const detourLines = new THREE.LineSegments(detourLineGeo, detourLineMat);
+    detourLines.visible = false;
+    scene.add(detourLines);
 
     // Layer: Routes + Animated flow chevron arrows
     const arrowCountPerRoute = 5;
@@ -785,6 +1243,44 @@ export function MineScene3D(props: MineScene3DProps) {
 
       group.position.set(unit.position[0], unit.position[1], unit.position[2]);
       group.rotation.y = unit.headingRad;
+
+      // Attach TKPH tire thermal glow halo & trolley pantograph collector to haul trucks
+      if (unit.type === 'truck') {
+        const tkphHaloMat = new THREE.MeshBasicMaterial({
+          color: 0xf59e0b,
+          transparent: true,
+          opacity: 0.0,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        });
+        const tkphHalo = new THREE.Mesh(new THREE.RingGeometry(2.6, 3.7, 28), tkphHaloMat);
+        tkphHalo.rotation.x = -Math.PI / 2;
+        tkphHalo.position.y = 0.28;
+        tkphHalo.visible = false;
+        group.add(tkphHalo);
+        group.userData.tkphHalo = tkphHalo;
+
+        const pantoMat = new THREE.MeshStandardMaterial({
+          color: 0x38bdf8,
+          emissive: 0x38bdf8,
+          emissiveIntensity: 2.0,
+          roughness: 0.2,
+          metalness: 0.7,
+        });
+        const panto = new THREE.Group();
+        const pArmL = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 2.7, 5), pantoMat);
+        pArmL.position.set(-0.9, 1.3, 0);
+        const pArmR = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 2.7, 5), pantoMat);
+        pArmR.position.set(0.9, 1.3, 0);
+        const pBar = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.14, 0.18), pantoMat);
+        pBar.position.set(0, 2.65, 0);
+        panto.add(pArmL, pArmR, pBar);
+        panto.position.set(0, 4.5, 1.1);
+        panto.visible = false;
+        group.add(panto);
+        group.userData.pantograph = panto;
+      }
+
       scene.add(group);
       interactables.push(group);
 
@@ -797,6 +1293,10 @@ export function MineScene3D(props: MineScene3DProps) {
         pausedState: 'driving',
       });
     });
+
+    // Cached live TKPH thermal status map per truck (recomputed only on input change)
+    let lastTkphKey = '';
+    const tkphRiskMap = new Map<string, 'Safe' | 'Watch' | 'Over-Limit'>();
 
     // Raycasting for equipment, zones, and haul road segments
     const raycaster = new THREE.Raycaster();
@@ -834,14 +1334,55 @@ export function MineScene3D(props: MineScene3DProps) {
             propsRef.current.onSelectSegment?.(obj.userData.segmentInfo);
             propsRef.current.onSelectEquipment(null);
             propsRef.current.onSelectZone(null);
+            propsRef.current.onSelectBlock?.(null);
             return;
+          }
+          if (obj.userData?.entityType === 'blockModel' && obj.visible && layerGroups.blockModel.visible) {
+            const idx = hits[0].instanceId;
+            if (typeof idx === 'number' && obj.userData.blocks[idx]) {
+              propsRef.current.onSelectBlock?.(obj.userData.blocks[idx] as OreBlockCell);
+              propsRef.current.onSelectEquipment(null);
+              propsRef.current.onSelectZone(null);
+              propsRef.current.onSelectSegment?.(null);
+              return;
+            }
           }
           obj = obj.parent;
         }
       }
     };
+    // Double-click anywhere on terrain, road, or fleet to shift the orbit pivot to that spot
+    const onDoubleClick = (e: MouseEvent) => {
+      if (propsRef.current.compact) return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointerNdc, camera);
+      const targets: THREE.Object3D[] = [terrainMesh, ...interactables];
+      const hits = raycaster.intersectObjects(targets, true).filter((h) => {
+        let o: THREE.Object3D | null = h.object;
+        while (o) {
+          if (!o.visible) return false;
+          o = o.parent;
+        }
+        return true;
+      });
+      if (hits.length > 0) {
+        const hitPt = hits[0].point;
+        const delta = hitPt.clone().sub(controls.target);
+        camGoalRef.current.target.set(
+          THREE.MathUtils.clamp(hitPt.x, -240, 240),
+          THREE.MathUtils.clamp(hitPt.y, -35, 70),
+          THREE.MathUtils.clamp(hitPt.z, -240, 240),
+        );
+        camGoalRef.current.pos.copy(camera.position).add(delta);
+        releaseAutoCamera();
+        camGoalRef.current.active = true;
+      }
+    };
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
+    renderer.domElement.addEventListener('dblclick', onDoubleClick);
 
     const onResize = () => {
       if (!container) return;
@@ -850,6 +1391,8 @@ export function MineScene3D(props: MineScene3DProps) {
       camera.aspect = nw / nh;
       camera.updateProjectionMatrix();
       renderer.setSize(nw, nh);
+      if (composer) composer.setSize(nw, nh);
+      if (bloomPass) bloomPass.resolution.set(nw, nh);
     };
     const ro = new ResizeObserver(onResize);
     ro.observe(container);
@@ -896,12 +1439,25 @@ export function MineScene3D(props: MineScene3DProps) {
       const simDt = cur.isPlaying ? dt * cur.simSpeed : 0;
       elapsedTotal += simDt;
 
+      const lp = LIGHTING_PRESETS[cur.lightingMode];
+      const wMode: WeatherMode = cur.weatherMode ?? 'clear';
+      const wEff = WEATHER_EFFECTS[wMode];
+
+      // Sync atmospheric Rayleigh/Mie sky dome, fog horizon color & sump water every frame
+      const skyHorizonHex = skyDome.update(cur.lightingMode, wMode, lp.sunPos, now * 0.001);
+      sumpWater.update(now * 0.001, lp.sunPos, lp.sunColor, skyHorizonHex, wEff.rainOpacity, cur.lightingMode);
+      bgColor.setHex(skyHorizonHex);
+      fog.color.setHex(skyHorizonHex);
+      terrainUniforms.uWetness.value = THREE.MathUtils.damp(
+        terrainUniforms.uWetness.value,
+        wEff.roadWetness,
+        3.0,
+        Math.max(dt, 0.016),
+      );
+
       // Apply Day / Dusk / Night lighting transitions cleanly
       if (cur.lightingMode !== lastLightingMode) {
         lastLightingMode = cur.lightingMode;
-        const lp = LIGHTING_PRESETS[cur.lightingMode];
-        bgColor.setHex(lp.bg);
-        fog.color.setHex(lp.bg);
         fog.density = lp.fogDensity;
         hemi.color.setHex(lp.hemiSky);
         hemi.groundColor.setHex(lp.hemiGround);
@@ -915,22 +1471,26 @@ export function MineScene3D(props: MineScene3DProps) {
         scene.environmentIntensity = lp.envInt;
         mats.headlightCone.opacity = lp.coneOpacity;
         mats.headlightCone.visible = lp.coneOpacity > 0.01;
+        const nextFloodOp =
+          cur.lightingMode === 'night' ? 0.22 : cur.lightingMode === 'dusk' ? 0.1 : 0;
+        mats.floodlightCone.uniforms.uOpacity.value = nextFloodOp;
+        mats.floodlightCone.visible = nextFloodOp > 0.005;
         mats.headlight.emissiveIntensity = lp.lampEmissive;
+        mats.interiorGlass.emissiveIntensity =
+          cur.lightingMode === 'night' ? 1.55 : cur.lightingMode === 'dusk' ? 0.95 : 0.25;
       }
 
       // Dynamic Weather (fog, road wetness sheen, rain streaks, dust suppression)
-      const wMode: WeatherMode = cur.weatherMode ?? 'clear';
-      const wEff = WEATHER_EFFECTS[wMode];
-      const baseFog = LIGHTING_PRESETS[cur.lightingMode].fogDensity;
+      const baseFog = lp.fogDensity;
       fog.density = THREE.MathUtils.damp(fog.density, baseFog * wEff.fogMultiplier, 3.0, Math.max(dt, 0.016));
       dustMat.opacity = 0.38 * wEff.dustMultiplier;
       for (let m = 0; m < roadMats.length; m++) {
         const rm = roadMats[m];
-        const targetRough = THREE.MathUtils.lerp(0.95, 0.24, wEff.roadWetness);
-        const targetMetal = THREE.MathUtils.lerp(0.03, 0.38, wEff.roadWetness);
+        const targetRough = THREE.MathUtils.lerp(0.96, 0.22, wEff.roadWetness);
+        const targetMetal = THREE.MathUtils.lerp(0.03, 0.36, wEff.roadWetness);
         rm.roughness = targetRough;
         rm.metalness = targetMetal;
-        rm.color.setHex(wEff.roadWetness > 0.5 ? 0x26282b : wEff.roadWetness > 0.15 ? 0x3b3630 : 0x4a4239);
+        rm.color.setHex(wEff.roadWetness > 0.5 ? 0x52575e : wEff.roadWetness > 0.15 ? 0x878178 : 0xb5ada1);
       }
       if (wEff.rainOpacity > 0.01) {
         rainLines.visible = true;
@@ -979,8 +1539,12 @@ export function MineScene3D(props: MineScene3DProps) {
         }
       }
 
-      // Animate conveyor ore lumps & dispatch tower radar
+      // Animate conveyor ore lumps, idler rollers, drill pipe & dispatch tower radar
       infra.radarDish.rotation.y += dt * 1.4;
+      infra.drillPipe.rotation.y += simDt * 6.5;
+      for (let i = 0; i < infra.conveyorRollers.length; i++) {
+        infra.conveyorRollers[i].rotation.z -= simDt * 3.8;
+      }
       for (let i = 0; i < infra.conveyorLumps.length; i++) {
         const lump = infra.conveyorLumps[i];
         const t = ((lump.userData.t as number) + simDt * 0.22) % 1;
@@ -1011,7 +1575,17 @@ export function MineScene3D(props: MineScene3DProps) {
         flowArrows.instanceMatrix.needsUpdate = true;
       }
 
-      // True truck-to-shovel queue spacing physics per route
+      // Sync ore grade cutoff colors cleanly when user drags slider
+      const targetCutoff = cur.oreCutoffGrade ?? 0.75;
+      if (Math.abs(targetCutoff - lastCutoffApplied) > 0.005) {
+        lastCutoffApplied = targetCutoff;
+        syncBlockColors(targetCutoff);
+      }
+
+      const ahsProfile = cur.ahsMode ? AHS_PROFILES.autonomous : AHS_PROFILES.manned;
+      const detourMap = cur.detourUnits ?? {};
+
+      // True truck-to-shovel queue spacing physics per route (tighter convoy headway in AHS mode)
       const trucksByRoute = new Map<string, VehicleEntry[]>();
       vehicleEntries.forEach((entry) => {
         if (entry.unit.type === 'truck' && entry.routeId && entry.unit.status !== 'maintenance') {
@@ -1023,7 +1597,7 @@ export function MineScene3D(props: MineScene3DProps) {
 
       const heldSet = new Set(cur.heldUnitIds ?? []);
       trucksByRoute.forEach((entries, routeId) => {
-        const activeEntries = entries.filter((e) => !heldSet.has(e.unit.id));
+        const activeEntries = entries.filter((e) => !heldSet.has(e.unit.id) && !detourMap[e.unit.id]);
         const stateInput: RouteTruckState[] = activeEntries.map((e) => {
           const { multiplier } = computeSegmentSpeedMultiplier(
             e.progress,
@@ -1035,16 +1609,16 @@ export function MineScene3D(props: MineScene3DProps) {
           return {
             id: e.unit.id,
             progress: e.progress,
-            speedFactor: e.speedFactor * multiplier,
+            speedFactor: e.speedFactor * multiplier * ahsProfile.speedMultiplier,
             pausedState: e.pausedState,
           };
         });
-        const nextStates = stepTruckSpacing(stateInput, simDt, 0.0155, 0.078);
+        const nextStates = stepTruckSpacing(stateInput, simDt, 0.0155, 0.078 * ahsProfile.queueHeadwayScale);
         const byId = new Map(nextStates.map((s) => [s.id, s]));
         entries.forEach((e) => {
           if (heldSet.has(e.unit.id)) {
             e.pausedState = 'queued';
-          } else {
+          } else if (!detourMap[e.unit.id]) {
             const ns = byId.get(e.unit.id);
             if (ns) {
               e.progress = ns.progress;
@@ -1062,10 +1636,28 @@ export function MineScene3D(props: MineScene3DProps) {
       const shouldSpawnOre = oreSpawnAccum > 0.08 && cur.isPlaying;
       if (oreSpawnAccum > 0.08) oreSpawnAccum = 0;
 
-      // Update vehicle transforms, articulated hydraulics, brake lights, beacons & dust
+      // Update live TKPH tire thermal risk map only when environmental inputs change
+      const curTkphKey = `${cur.ambientTempC ?? 41}|${cur.rollingResistancePct ?? 3.0}|${cur.ahsMode ? 1 : 0}|${cur.weatherMode ?? 'clear'}|${cur.tkphGovernorEnabled ? 1 : 0}`;
+      if (curTkphKey !== lastTkphKey) {
+        lastTkphKey = curTkphKey;
+        const analysis = computeTruckTkphAnalysis({
+          fleet: cur.fleet,
+          routes: cur.routes,
+          ambientTempC: cur.ambientTempC ?? 41,
+          rollingResistancePct: cur.rollingResistancePct ?? 3.0,
+          ahsMode: Boolean(cur.ahsMode),
+          weatherMode: cur.weatherMode ?? 'clear',
+          tkphGovernorEnabled: Boolean(cur.tkphGovernorEnabled),
+        });
+        tkphRiskMap.clear();
+        analysis.trucks.forEach((t) => tkphRiskMap.set(t.unitId, t.riskLevel));
+      }
+
+      // Update vehicle transforms, articulated hydraulics, brake lights, beacons, TKPH glow & dust
       const cw = renderer.domElement.clientWidth;
       const ch = renderer.domElement.clientHeight;
       const showLabels = !cur.compact && cur.showLabels3D !== false;
+      let detourVertIdx = 0;
 
       for (let i = 0; i < vehicleEntries.length; i++) {
         const entry = vehicleEntries[i];
@@ -1088,12 +1680,77 @@ export function MineScene3D(props: MineScene3DProps) {
         if (entry.unit.type === 'truck' && entry.routeId) {
           const curve = routeCurves.get(entry.routeId);
           if (curve && entry.unit.status !== 'maintenance') {
-            curve.getPointAt(entry.progress, _v1);
-            curve.getPointAt((entry.progress + 0.014) % 1, _v2);
-            const groundY = getPitTerrainHeight(_v1.x, _v1.z, cur.benchCount);
-            entry.group.position.set(_v1.x, Math.max(groundY, _v1.y - 0.14), _v1.z);
-            entry.group.rotation.y = Math.atan2(_v2.x - _v1.x, _v2.z - _v1.z);
+            const prevPosX = entry.group.position.x;
+            const prevPosZ = entry.group.position.z;
+            const prevHeading = typeof entry.group.userData.prevHeading === 'number'
+              ? (entry.group.userData.prevHeading as number)
+              : entry.group.rotation.y;
 
+            const detourTarget = detourMap[entry.unit.id];
+            if (detourTarget) {
+              const bx = detourTarget === 'fuel' ? -63 : -72;
+              const bz = detourTarget === 'fuel' ? -27 : -35;
+              const by = Math.max(getPitTerrainHeight(bx, bz, cur.benchCount), 14.2);
+              _v1.set(bx, by, bz);
+              const dx = bx - prevPosX;
+              const dz = bz - prevPosZ;
+              const dist = Math.hypot(dx, dz);
+              if (dist > 1.2) {
+                const moveStep = Math.min(dist, dt * 15);
+                const nx = prevPosX + (dx / dist) * moveStep;
+                const nz = prevPosZ + (dz / dist) * moveStep;
+                const ny = getPitTerrainHeight(nx, nz, cur.benchCount);
+                entry.group.position.set(nx, ny, nz);
+                entry.group.rotation.y = Math.atan2(dx, dz);
+              } else {
+                entry.group.position.set(bx, by, bz);
+              }
+              if (detourVertIdx + 1 < DETOUR_MAX_VERTS) {
+                const dp = detourLineGeo.attributes.position as THREE.BufferAttribute;
+                dp.setXYZ(detourVertIdx, entry.group.position.x, entry.group.position.y + 3.2, entry.group.position.z);
+                dp.setXYZ(detourVertIdx + 1, bx, by + 3.2, bz);
+                dp.needsUpdate = true;
+                detourLines.visible = true;
+                detourVertIdx += 2;
+              }
+            } else {
+              curve.getPointAt(entry.progress, _v1);
+              curve.getPointAt((entry.progress + 0.014) % 1, _v2);
+              const groundY = getPitTerrainHeight(_v1.x, _v1.z, cur.benchCount);
+              entry.group.position.set(_v1.x, Math.max(groundY, _v1.y - 0.14), _v1.z);
+              entry.group.rotation.y = Math.atan2(_v2.x - _v1.x, _v2.z - _v1.z);
+            }
+
+            const movedDist = Math.hypot(entry.group.position.x - prevPosX, entry.group.position.z - prevPosZ);
+            let hDelta = entry.group.rotation.y - prevHeading;
+            if (hDelta > Math.PI) hDelta -= Math.PI * 2;
+            if (hDelta < -Math.PI) hDelta += Math.PI * 2;
+            entry.group.userData.prevHeading = entry.group.rotation.y;
+
+            const safeDt = Math.max(dt, 0.016);
+            const rawSteer = movedDist > 0.005 ? THREE.MathUtils.clamp((hDelta / safeDt) * 0.45, -0.42, 0.42) : 0;
+            const curSteer = typeof entry.group.userData.steerAngle === 'number'
+              ? (entry.group.userData.steerAngle as number)
+              : 0;
+            const nextSteer = THREE.MathUtils.damp(curSteer, rawSteer, 6.0, safeDt);
+            entry.group.userData.steerAngle = nextSteer;
+
+            const steerPivots = entry.group.userData.steerPivots as THREE.Group[] | undefined;
+            if (steerPivots) {
+              for (let k = 0; k < steerPivots.length; k++) {
+                steerPivots[k].rotation.y = nextSteer;
+              }
+            }
+
+            const wheels = entry.group.userData.wheels as THREE.Group[] | undefined;
+            if (wheels && movedDist > 0.001 && movedDist < 8.0) {
+              const dAngle = movedDist / 0.96;
+              for (let k = 0; k < wheels.length; k++) {
+                wheels[k].rotation.x += dAngle;
+              }
+            }
+
+            const chassisPivot = entry.group.userData.chassisPivot as THREE.Group | undefined;
             const bedPivot = entry.group.userData.bedPivot as THREE.Group | undefined;
             const payload = entry.group.userData.payloadMesh as THREE.Mesh | undefined;
             const hoists = entry.group.userData.hoists as THREE.Mesh[] | undefined;
@@ -1103,9 +1760,19 @@ export function MineScene3D(props: MineScene3DProps) {
             const isLoading = entry.pausedState === 'loading' || (entry.progress >= 0.0 && entry.progress < 0.045);
             const isStopped = entry.pausedState === 'queued' || isDumping || isLoading;
 
+            if (chassisPivot) {
+              const loaded = Boolean(payload && payload.visible);
+              const targetY = loaded ? -0.075 : 0;
+              const targetPitch = isDumping ? 0.045 : isStopped ? 0.022 : 0;
+              const targetRoll = -nextSteer * 0.14;
+              chassisPivot.position.y = THREE.MathUtils.damp(chassisPivot.position.y, targetY, 4.5, safeDt);
+              chassisPivot.rotation.x = THREE.MathUtils.damp(chassisPivot.rotation.x, targetPitch, 4.5, safeDt);
+              chassisPivot.rotation.z = THREE.MathUtils.damp(chassisPivot.rotation.z, targetRoll, 5.0, safeDt);
+            }
+
             if (bedPivot) {
               const targetTilt = isDumping ? -0.62 : 0;
-              bedPivot.rotation.x = THREE.MathUtils.damp(bedPivot.rotation.x, targetTilt, 4.2, Math.max(dt, 0.016));
+              bedPivot.rotation.x = THREE.MathUtils.damp(bedPivot.rotation.x, targetTilt, 4.2, safeDt);
               if (hoists) {
                 const ext = 1 + Math.abs(bedPivot.rotation.x) * 1.45;
                 hoists.forEach((cyl) => {
@@ -1133,6 +1800,40 @@ export function MineScene3D(props: MineScene3DProps) {
                 mat.emissiveIntensity = isStopped ? 3.2 : 0.55;
                 mat.emissive.setHex(isStopped ? 0xff2222 : 0x7f1d1d);
               });
+            }
+
+            // Live TKPH tire heat thermal halo
+            const tkphHalo = entry.group.userData.tkphHalo as THREE.Mesh | undefined;
+            if (tkphHalo) {
+              const risk = tkphRiskMap.get(entry.unit.id) ?? 'Safe';
+              const hMat = tkphHalo.material as THREE.MeshBasicMaterial;
+              if (risk === 'Over-Limit') {
+                tkphHalo.visible = true;
+                const pulse = 0.5 + 0.5 * Math.sin(now * 0.008 + i);
+                hMat.color.setHex(pulse > 0.5 ? 0xef4444 : 0xf97316);
+                hMat.opacity = 0.45 + pulse * 0.35;
+                const sc = 0.96 + pulse * 0.14;
+                tkphHalo.scale.set(sc, sc, 1);
+              } else if (risk === 'Watch') {
+                tkphHalo.visible = true;
+                hMat.color.setHex(0xf59e0b);
+                hMat.opacity = 0.28;
+                tkphHalo.scale.set(1, 1, 1);
+              } else {
+                tkphHalo.visible = false;
+              }
+            }
+
+            // Overhead trolley-assist pantograph lift & glow when climbing RT-01 catenary
+            const pantograph = entry.group.userData.pantograph as THREE.Group | undefined;
+            if (pantograph) {
+              const onTrolley =
+                Boolean(cur.layers.trolleyRamp) &&
+                entry.routeId === 'RT-01' &&
+                !detourTarget &&
+                entry.progress >= 0.07 &&
+                entry.progress <= 0.46;
+              pantograph.visible = onTrolley;
             }
 
             if (shouldSpawn && entry.pausedState === 'driving' && cur.isPlaying) {
@@ -1167,11 +1868,21 @@ export function MineScene3D(props: MineScene3DProps) {
           if (stick) stick.rotation.x = Math.cos(phase * 1.4) * 0.25;
           if (bucket) bucket.rotation.x = Math.sin(phase * 2.0) * 0.35;
         } else if (entry.unit.type === 'grader' || entry.unit.type === 'support') {
+          const prevX = entry.group.position.x;
+          const prevZ = entry.group.position.z;
           const patrol = elapsedTotal * 0.22 + i * 1.2;
           const nx = entry.unit.position[0] + Math.sin(patrol) * 4.2;
           const nz = entry.unit.position[2] + Math.cos(patrol) * 2.8;
           entry.group.position.set(nx, getPitTerrainHeight(nx, nz, cur.benchCount), nz);
           entry.group.rotation.y = Math.atan2(Math.cos(patrol) * 4.2, -Math.sin(patrol) * 2.8);
+          const wheels = entry.group.userData.wheels as THREE.Group[] | undefined;
+          const moveDist = Math.hypot(nx - prevX, nz - prevZ);
+          if (wheels && moveDist > 0.001 && moveDist < 4.0) {
+            const wAngle = moveDist / 0.65;
+            for (let k = 0; k < wheels.length; k++) {
+              wheels[k].rotation.x += wAngle;
+            }
+          }
         }
 
         // Direct DOM transform update for floating 3D unit ID label (zero React re-renders!)
@@ -1201,6 +1912,8 @@ export function MineScene3D(props: MineScene3DProps) {
           }
         }
       }
+      detourLineGeo.setDrawRange(0, detourVertIdx);
+      detourLines.visible = detourVertIdx > 0;
 
       // Advance dust puffs rising & expanding
       for (let i = 0; i < DUST_COUNT; i++) {
@@ -1234,6 +1947,33 @@ export function MineScene3D(props: MineScene3DProps) {
       }
       oreMesh.instanceMatrix.needsUpdate = true;
 
+      // Free-roam keyboard pan (WASD / Arrows / Q / E)
+      if (!cur.compact && heldKeys.size > 0) {
+        const dist = camera.position.distanceTo(controls.target);
+        const moveSpeed = Math.max(24, dist * 0.9) * dt;
+        const forward = _v3;
+        camera.getWorldDirection(forward);
+        forward.y = 0;
+        if (forward.lengthSq() > 1e-6) forward.normalize();
+        const rightX = -forward.z;
+        const rightZ = forward.x;
+        let dx = 0;
+        let dy = 0;
+        let dz = 0;
+        if (heldKeys.has('KeyW') || heldKeys.has('ArrowUp')) { dx += forward.x * moveSpeed; dz += forward.z * moveSpeed; }
+        if (heldKeys.has('KeyS') || heldKeys.has('ArrowDown')) { dx -= forward.x * moveSpeed; dz -= forward.z * moveSpeed; }
+        if (heldKeys.has('KeyD') || heldKeys.has('ArrowRight')) { dx += rightX * moveSpeed; dz += rightZ * moveSpeed; }
+        if (heldKeys.has('KeyA') || heldKeys.has('ArrowLeft')) { dx -= rightX * moveSpeed; dz -= rightZ * moveSpeed; }
+        if (heldKeys.has('KeyE')) dy += moveSpeed * 0.7;
+        if (heldKeys.has('KeyQ')) dy -= moveSpeed * 0.7;
+        camera.position.x += dx;
+        camera.position.y += dy;
+        camera.position.z += dz;
+        controls.target.x += dx;
+        controls.target.y += dy;
+        controls.target.z += dz;
+      }
+
       // Camera choreography
       if (cur.cameraMode === 'cinematic' && !cur.compact && !camGoalRef.current.active) {
         const ang = now * 0.00012;
@@ -1259,14 +1999,27 @@ export function MineScene3D(props: MineScene3DProps) {
         }
       }
 
+      // Soft world bounds so free panning stays within the mine basin & hills
+      const clampedX = THREE.MathUtils.clamp(controls.target.x, -240, 240);
+      const clampedY = THREE.MathUtils.clamp(controls.target.y, -35, 70);
+      const clampedZ = THREE.MathUtils.clamp(controls.target.z, -240, 240);
+      if (clampedX !== controls.target.x || clampedY !== controls.target.y || clampedZ !== controls.target.z) {
+        camera.position.x += clampedX - controls.target.x;
+        camera.position.y += clampedY - controls.target.y;
+        camera.position.z += clampedZ - controls.target.z;
+        controls.target.set(clampedX, clampedY, clampedZ);
+      }
+
       controls.update();
-      renderer.render(scene, camera);
+      if (composer) composer.render();
+      else renderer.render(scene, camera);
 
       if (isSoftwareGl) afterDraw(tick);
       else frameId = requestAnimationFrame(tick);
     };
 
-    renderer.render(scene, camera);
+    if (composer) composer.render();
+    else renderer.render(scene, camera);
     propsRef.current.onReady?.();
 
     if (isSoftwareGl) afterDraw(tick);
@@ -1280,17 +2033,23 @@ export function MineScene3D(props: MineScene3DProps) {
       clearTimeout(frameId);
       ro.disconnect();
       controls.removeEventListener('start', onControlStart);
+      controlsRef.current = null;
       controls.dispose();
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onWindowBlur);
+      renderer.domElement.removeEventListener('contextmenu', onContextMenu);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      renderer.domElement.removeEventListener('dblclick', onDoubleClick);
       renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
       envTex.dispose();
-      bumpMap.dispose();
-      roughnessMap.dispose();
-      dustTex.dispose();
-      hazardTex.dispose();
-      shadowTex.dispose();
+      skyDome.dispose();
+      sumpWater.dispose();
+      pbr.dispose();
+      bloomPass?.dispose();
+      composer?.dispose();
       renderer.dispose();
     };
   }, []);
@@ -1315,32 +2074,65 @@ export function MineScene3D(props: MineScene3DProps) {
         data-lighting-mode={props.lightingMode}
         data-weather-mode={props.weatherMode ?? 'clear'}
         data-hazard-count={Object.keys(props.segmentHazards ?? {}).length}
+        data-ahs-mode={props.ahsMode ? 'true' : 'false'}
+        data-trolley-ramp={props.layers.trolleyRamp ? 'true' : 'false'}
+        data-cutoff-grade={(props.oreCutoffGrade ?? 0.75).toFixed(2)}
+        data-detour-count={Object.keys(props.detourUnits ?? {}).length}
         data-equipment-count={props.fleet.length}
-        className="w-full h-full"
+        data-drag-mode={props.dragMode ?? 'orbit'}
+        className={`w-full h-full ${props.dragMode === 'pan' ? 'cursor-move' : 'cursor-grab active:cursor-grabbing'}`}
       />
       {/* 3D Floating Unit ID Overlay (direct DOM transform updates, zero 60Hz React renders) */}
       {!props.compact && (
         <div className="pointer-events-none absolute inset-0 overflow-hidden z-[5]">
-          {props.fleet.map((u) => (
-            <button
-              key={u.id}
-              type="button"
-              ref={(el) => {
-                if (el) labelElsRef.current.set(u.id, el);
-                else labelElsRef.current.delete(u.id);
-              }}
-              onClick={() => {
-                props.onSelectEquipment(u.id);
-                props.onSelectZone(null);
-                props.onSelectSegment?.(null);
-              }}
-              style={{ display: 'none' }}
-              className="pointer-events-auto absolute top-0 left-0 items-center gap-1 px-1.5 py-0.5 rounded-[4px] bg-[#11161C]/88 border border-[#303B47] text-[10px] font-mono text-[#EDF2F7] hover:border-[#3B82F6] hover:bg-[#1E293B] cursor-pointer whitespace-nowrap data-[selected=true]:bg-[#2563EB] data-[selected=true]:border-[#60A5FA] data-[selected=true]:text-white data-[state=queued]:border-[#F59E0B]"
-            >
-              <span>{u.id}</span>
-              {u.type === 'excavator' && <span className="text-[#93C5FD] text-[9px]">SHV</span>}
-            </button>
-          ))}
+          {(() => {
+            const tkphMap = new Map<string, 'Safe' | 'Watch' | 'Over-Limit'>();
+            computeTruckTkphAnalysis({
+              fleet: props.fleet,
+              routes: props.routes,
+              ambientTempC: props.ambientTempC ?? 41,
+              rollingResistancePct: props.rollingResistancePct ?? 3.0,
+              ahsMode: Boolean(props.ahsMode),
+              weatherMode: props.weatherMode ?? 'clear',
+              tkphGovernorEnabled: Boolean(props.tkphGovernorEnabled),
+            }).trucks.forEach((t) => tkphMap.set(t.unitId, t.riskLevel));
+
+            return props.fleet.map((u) => {
+              const isDetoured = Boolean(props.detourUnits?.[u.id]);
+              const tkphRisk = u.type === 'truck' ? tkphMap.get(u.id) : 'Safe';
+              const isHot = tkphRisk === 'Over-Limit';
+              const onTrolley = Boolean(props.layers.trolleyRamp && u.type === 'truck' && u.routeId === 'RT-01');
+              return (
+                <button
+                  key={u.id}
+                  type="button"
+                  ref={(el) => {
+                    if (el) labelElsRef.current.set(u.id, el);
+                    else labelElsRef.current.delete(u.id);
+                  }}
+                  onClick={() => {
+                    props.onSelectEquipment(u.id);
+                    props.onSelectZone(null);
+                    props.onSelectSegment?.(null);
+                    props.onSelectBlock?.(null);
+                  }}
+                  style={{ display: 'none' }}
+                  className={`pointer-events-auto absolute top-0 left-0 items-center gap-1 px-1.5 py-0.5 rounded-[4px] bg-[#11161C]/88 border text-[10px] font-mono text-[#EDF2F7] hover:border-[#3B82F6] hover:bg-[#1E293B] cursor-pointer whitespace-nowrap data-[selected=true]:bg-[#2563EB] data-[selected=true]:border-[#60A5FA] data-[selected=true]:text-white data-[state=queued]:border-[#F59E0B] ${
+                    isHot ? 'border-[#EF4444]' : 'border-[#303B47]'
+                  }`}
+                >
+                  {props.ahsMode && u.type === 'truck' && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#60A5FA]" aria-hidden="true" />
+                  )}
+                  <span>{u.id}</span>
+                  {u.type === 'excavator' && <span className="text-[#93C5FD] text-[9px]">SHV</span>}
+                  {onTrolley && <span className="text-[#38BDF8] text-[9px]">TA</span>}
+                  {isHot && <span className="text-[#F87171] text-[9px] font-semibold">TKPH</span>}
+                  {isDetoured && <span className="text-[#FBBF24] text-[9px]">BAY</span>}
+                </button>
+              );
+            });
+          })()}
         </div>
       )}
     </div>

@@ -83,20 +83,20 @@ export function ShortcutsAndTourModal({
                   type="button"
                   onClick={() => setStepIdx(i)}
                   className={`h-1.5 flex-1 rounded-full cursor-pointer transition-colors ${
-                    i === stepIdx ? 'bg-[#2563EB]' : i < stepIdx ? 'bg-[#93C5FD]' : 'bg-[#E4E9EF]'
+                    i === stepIdx ? 'bg-[#0071E3]' : i < stepIdx ? 'bg-[#93C5FD]' : 'bg-[#E5E5EA]'
                   }`}
                   aria-label={`Tour step ${i + 1}`}
                 />
               ))}
             </div>
 
-            <div className="bg-[#FAFBFD] border border-[#E4E9EF] rounded-[10px] p-4 space-y-2">
-              <div className="flex items-center gap-2 text-[14px] font-semibold text-[#17212B]">
-                <Compass className="w-4 h-4 text-[#2563EB] shrink-0" />
+            <div className="bg-[#FAFAFC] border border-[#E5E5EA] rounded-[10px] p-4 space-y-2">
+              <div className="flex items-center gap-2 text-[14px] font-semibold text-[#1D1D1F]">
+                <Compass className="w-4 h-4 text-[#0071E3] shrink-0" />
                 <span>{step.title}</span>
               </div>
-              <p className="text-[13px] text-[#647181] leading-relaxed">{step.body}</p>
-              <div className="text-[12px] text-[#17212B] pt-1 font-medium">{step.tip}</div>
+              <p className="text-[13px] text-[#6E6E73] leading-relaxed">{step.body}</p>
+              <div className="text-[12px] text-[#1D1D1F] pt-1 font-medium">{step.tip}</div>
             </div>
 
             <div className="flex items-center justify-between gap-2 pt-1">
@@ -137,18 +137,18 @@ export function ShortcutsAndTourModal({
             </div>
           </div>
         ) : (
-          <div className="divide-y divide-[#EEF2F6] border border-[#E4E9EF] rounded-[10px] overflow-hidden">
+          <div className="divide-y divide-[#F2F2F7] border border-[#E5E5EA] rounded-[10px] overflow-hidden">
             {SHORTCUTS.map((sc) => (
               <div key={sc.desc} className="flex items-center justify-between gap-4 px-4 py-2.5 text-[12.5px]">
-                <span className="text-[#647181] flex items-center gap-2">
-                  <Keyboard className="w-3.5 h-3.5 text-[#8B96A3] shrink-0 hidden sm:block" />
+                <span className="text-[#6E6E73] flex items-center gap-2">
+                  <Keyboard className="w-3.5 h-3.5 text-[#86868B] shrink-0 hidden sm:block" />
                   {sc.desc}
                 </span>
                 <div className="flex items-center gap-1 shrink-0">
                   {sc.keys.map((k) => (
                     <kbd
                       key={k}
-                      className="px-1.5 py-0.5 font-mono text-[11px] bg-[#F0F3F6] border border-[#D3DBE4] rounded-[5px] text-[#17212B]"
+                      className="px-1.5 py-0.5 font-mono text-[11px] bg-[#F2F2F7] border border-[#D2D2D7] rounded-[5px] text-[#1D1D1F]"
                     >
                       {k}
                     </kbd>

@@ -62,6 +62,8 @@ export interface SpatialLayerState {
   gisGrid: boolean;
   slopeHeatmap: boolean;
   drillBlast: boolean;
+  blockModel: boolean;
+  trolleyRamp: boolean;
 }
 
 export interface HaulSegmentInfo {
@@ -127,6 +129,30 @@ export interface ScheduledPmRecord {
   component: string;
   window: string;
   scheduledAt: string;
+}
+
+export interface OreBlockCell {
+  id: string;
+  benchLevel: string;
+  x: number;
+  y: number;
+  z: number;
+  gradeGt: number;
+  tonnes: number;
+  rockType: 'Oxide' | 'Transition' | 'Sulfide' | 'Waste Shale';
+}
+
+export type BayDetourTarget = 'fuel' | 'workshop';
+
+export interface MaintenanceGanttTask {
+  id: string;
+  unitId: string;
+  component: string;
+  bay: 'Bay 1 (Heavy)' | 'Bay 2 (PM Lube)' | 'Bay 3 (Tyre & Hyd)';
+  startDay: number; // 0..6
+  durationDays: number;
+  urgency: ComponentRulItem['urgency'];
+  status: 'Scheduled' | 'Recommended';
 }
 
 export interface MaintenanceRecord {

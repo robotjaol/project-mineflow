@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AppShell } from './components/layout/AppShell';
 import { ConfigurationModule } from './components/modules/ConfigurationModule';
 import { CycleTimeModule } from './components/modules/CycleTimeModule';
@@ -22,10 +22,27 @@ import { QueueBottleneckModule } from './components/modules/QueueBottleneckModul
 import { ScenarioSimulationModule } from './components/modules/ScenarioSimulationModule';
 import { DigitalTwinView } from './components/twin/DigitalTwinView';
 import { BrandLoader } from './components/ui/BrandLoader';
+import { ModuleSkeleton } from './components/ui/ModuleSkeleton';
 import { MineProvider, useMine } from './context/MineContext';
 
 function ModuleRouter() {
   const { activeModule } = useMine();
+  const [transitioning, setTransitioning] = useState(false);
+  const firstMountRef = useRef(true);
+
+  useEffect(() => {
+    if (firstMountRef.current) {
+      firstMountRef.current = false;
+      return;
+    }
+    setTransitioning(true);
+    const t = window.setTimeout(() => setTransitioning(false), 210);
+    return () => window.clearTimeout(t);
+  }, [activeModule]);
+
+  if (transitioning) {
+    return <ModuleSkeleton variant={activeModule === 'twin' ? 'twin' : 'analytics'} />;
+  }
 
   switch (activeModule) {
     case 'twin':

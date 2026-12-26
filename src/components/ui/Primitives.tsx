@@ -1,6 +1,14 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { AlertCircle, CheckCircle2, Info, X, AlertTriangle } from 'lucide-react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
+  Info,
+  Loader2,
+  X,
+} from 'lucide-react';
 import type { ToastItem } from '../../context/MineContext';
 
 export function Card({
@@ -14,8 +22,8 @@ export function Card({
   padding?: string;
   onClick?: () => void;
 }) {
-  const base = `bg-white border border-[#E4E9EF] rounded-[10px] ${padding} ${
-    onClick ? 'cursor-pointer transition-colors hover:border-[#CFD8E3]' : ''
+  const base = `bg-white border border-[#E5E5EA] rounded-[12px] shadow-[0_1px_2px_rgba(0,0,0,0.025)] ${padding} ${
+    onClick ? 'cursor-pointer transition-colors hover:border-[#D2D2D7] focus-visible:outline-2 focus-visible:outline-[#0071E3]' : ''
   } ${className}`;
   if (onClick) {
     return (
@@ -39,13 +47,13 @@ export function SectionHeader({
   className?: string;
 }) {
   return (
-    <div className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4 ${className}`}>
+    <div className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3.5 ${className}`}>
       <div className="min-w-0">
-        <h2 className="text-[16px] font-semibold tracking-[-0.01em] text-[#17212B] leading-snug">
+        <h2 className="text-[15px] font-semibold tracking-[-0.014em] text-[#1D1D1F] leading-snug">
           {title}
         </h2>
         {description && (
-          <p className="text-[12.5px] text-[#647181] mt-0.5 leading-relaxed">{description}</p>
+          <p className="text-[12.5px] text-[#6E6E73] mt-0.5 leading-relaxed">{description}</p>
         )}
       </div>
       {action && <div className="flex items-center gap-2 shrink-0">{action}</div>}
@@ -65,18 +73,18 @@ export function PageHeader({
   actions?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-3 pb-5 mb-5 border-b border-[#E4E9EF]">
+    <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-3 pb-4 mb-5 border-b border-[#E5E5EA]">
       <div className="min-w-0">
         {meta && (
-          <div className="text-[11.5px] font-mono text-[#647181] mb-1 tracking-[0.01em]">
+          <div className="text-[11.5px] text-[#86868B] mb-1 tracking-[0.005em]">
             {meta}
           </div>
         )}
-        <h1 className="text-[24px] font-semibold tracking-[-0.025em] text-[#17212B] leading-tight">
+        <h1 className="text-[24px] font-semibold tracking-[-0.028em] text-[#1D1D1F] leading-tight text-balance">
           {title}
         </h1>
         {subtitle && (
-          <p className="text-[13.5px] text-[#647181] mt-1 max-w-2xl leading-relaxed">{subtitle}</p>
+          <p className="text-[13px] text-[#6E6E73] mt-1 max-w-2xl leading-relaxed">{subtitle}</p>
         )}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>}
@@ -108,7 +116,7 @@ export function KpiCard({
         ? 'text-[#B91C1C]'
         : deltaTone === 'warning'
           ? 'text-[#B45309]'
-          : 'text-[#647181]';
+          : 'text-[#86868B]';
 
   return (
     <div
@@ -116,14 +124,14 @@ export function KpiCard({
       tabIndex={onClick ? 0 : undefined}
       onClick={onClick}
       onKeyDown={onClick ? (e) => (e.key === 'Enter' || e.key === ' ') && onClick() : undefined}
-      className={`bg-white border border-[#E4E9EF] rounded-[10px] px-4 py-3.5 transition-colors ${
+      className={`bg-white border border-[#E5E5EA] rounded-[12px] px-4 py-3.5 transition-colors shadow-[0_1px_2px_rgba(0,0,0,0.02)] ${
         onClick
-          ? 'cursor-pointer hover:border-[#C7D2DF] focus-visible:outline-2 focus-visible:outline-[#2563EB]'
+          ? 'cursor-pointer hover:border-[#D2D2D7] hover:bg-[#FAFAFC] focus-visible:outline-2 focus-visible:outline-[#0071E3]'
           : ''
       }`}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[12px] font-medium text-[#647181] truncate">{label}</span>
+        <span className="text-[12px] font-medium text-[#6E6E73] truncate">{label}</span>
         {delta && (
           <span className={`text-[11.5px] font-mono tabular-nums shrink-0 ${toneColor}`}>
             {delta}
@@ -131,15 +139,235 @@ export function KpiCard({
         )}
       </div>
       <div className="mt-2 flex items-baseline gap-1.5 min-w-0">
-        <span className="text-[23px] font-semibold font-mono tabular-nums tracking-[-0.02em] text-[#17212B] leading-none">
+        <span className="text-[22px] font-semibold font-mono tabular-nums tracking-[-0.025em] text-[#1D1D1F] leading-none">
           {value}
         </span>
-        {unit && <span className="text-[12px] font-mono text-[#8B96A3] shrink-0">{unit}</span>}
+        {unit && <span className="text-[11.5px] font-mono text-[#86868B] shrink-0">{unit}</span>}
       </div>
       {context && (
-        <div className="mt-1.5 text-[11.5px] text-[#8B96A3] truncate">{context}</div>
+        <div className="mt-1.5 text-[11.5px] text-[#86868B] truncate">{context}</div>
       )}
     </div>
+  );
+}
+
+// Quiet unboxed metric item for horizontal summary strips (avoids nested box clutter)
+export function InlineMetric({
+  label,
+  value,
+  unit,
+  detail,
+  tone = 'neutral',
+  onClick,
+}: {
+  label: string;
+  value: string | number;
+  unit?: string;
+  detail?: string;
+  tone?: 'neutral' | 'positive' | 'warning' | 'negative';
+  onClick?: () => void;
+}) {
+  const Tag = onClick ? 'button' : 'div';
+  const valColor =
+    tone === 'positive'
+      ? 'text-[#15803D]'
+      : tone === 'warning'
+        ? 'text-[#B45309]'
+        : tone === 'negative'
+          ? 'text-[#B91C1C]'
+          : 'text-[#1D1D1F]';
+  return (
+    <Tag
+      type={onClick ? 'button' : undefined}
+      onClick={onClick}
+      className={`text-left min-w-0 px-4 py-2.5 transition-colors ${
+        onClick ? 'cursor-pointer hover:bg-[#F5F5F7]/80 focus-visible:outline-2 focus-visible:outline-[#0071E3]' : ''
+      }`}
+    >
+      <div className="text-[11.5px] text-[#6E6E73] truncate">{label}</div>
+      <div className="mt-0.5 flex items-baseline gap-1.5">
+        <span className={`text-[16px] font-semibold font-mono tabular-nums tracking-[-0.015em] ${valColor}`}>
+          {value}
+        </span>
+        {unit && <span className="text-[11px] font-mono text-[#86868B]">{unit}</span>}
+        {detail && <span className="text-[11px] text-[#86868B] truncate ml-1">{detail}</span>}
+      </div>
+    </Tag>
+  );
+}
+
+// State-preserving Apple-style expandable / collapsible disclosure section
+export function DisclosureSection({
+  title,
+  description,
+  icon: Icon,
+  summary,
+  badge,
+  defaultOpen = false,
+  open: controlledOpen,
+  onOpenChange,
+  dark = false,
+  children,
+  className = '',
+  contentClassName = 'px-5 pb-5 pt-4',
+  testId,
+}: {
+  title: string;
+  description?: string;
+  icon?: React.ComponentType<{ className?: string }> | React.ReactNode;
+  summary?: string;
+  badge?: React.ReactNode;
+  defaultOpen?: boolean;
+  open?: boolean;
+  onOpenChange?: (next: boolean) => void;
+  dark?: boolean;
+  children: React.ReactNode;
+  className?: string;
+  contentClassName?: string;
+  testId?: string;
+}) {
+  const [internalOpen, setInternalOpen] = useState(defaultOpen);
+  const isOpen = controlledOpen !== undefined ? controlledOpen : internalOpen;
+
+  const toggle = () => {
+    const next = !isOpen;
+    if (controlledOpen === undefined) setInternalOpen(next);
+    onOpenChange?.(next);
+  };
+
+  const renderIcon = () => {
+    if (!Icon) return null;
+    if (React.isValidElement(Icon)) return Icon;
+    const IconComp = Icon as React.ComponentType<{ className?: string }>;
+    return <IconComp className="w-[15px] h-[15px] stroke-[1.75]" />;
+  };
+
+  return (
+    <section
+      data-testid={testId}
+      className={`rounded-[12px] border overflow-hidden transition-colors ${
+        dark
+          ? 'bg-[#1C1C1E] border-[#3A3A3C] text-[#F5F5F7]'
+          : 'bg-white border-[#E5E5EA] text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.02)]'
+      } ${className}`}
+    >
+      <button
+        type="button"
+        onClick={toggle}
+        aria-expanded={isOpen}
+        className={`w-full flex items-center justify-between gap-3 px-5 py-3.5 text-left cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-[#0071E3] focus-visible:outline-offset-[-2px] ${
+          dark ? 'hover:bg-[#2C2C2E]/60' : 'hover:bg-[#F5F5F7]/65'
+        }`}
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          {Icon && (
+            <span
+              className={`w-7 h-7 rounded-[7px] flex items-center justify-center shrink-0 ${
+                dark ? 'bg-[#2C2C2E] text-[#A1A1A6]' : 'bg-[#F2F2F7] text-[#6E6E73]'
+              }`}
+              aria-hidden="true"
+            >
+              {renderIcon()}
+            </span>
+          )}
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-[13.5px] font-semibold tracking-[-0.01em] truncate">
+                {title}
+              </span>
+              {badge}
+            </div>
+            {description && (
+              <div className={`text-[12px] truncate mt-0.5 ${dark ? 'text-[#8E8E93]' : 'text-[#6E6E73]'}`}>
+                {description}
+              </div>
+            )}
+          </div>
+        </div>
+        <div className="flex items-center gap-2.5 shrink-0">
+          {summary && (
+            <span
+              className={`hidden sm:inline text-[12px] font-mono tabular-nums max-w-[440px] truncate ${
+                dark ? 'text-[#A1A1A6]' : 'text-[#86868B]'
+              }`}
+            >
+              {summary}
+            </span>
+          )}
+          <ChevronDown
+            className={`w-4 h-4 shrink-0 transition-transform duration-200 ease-out ${
+              isOpen ? 'rotate-180' : ''
+            } ${dark ? 'text-[#8E8E93]' : 'text-[#86868B]'}`}
+            aria-hidden="true"
+          />
+        </div>
+      </button>
+
+      {/* CSS grid-rows transition preserves child state & focus without unmounting */}
+      <div
+        className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${
+          isOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+        }`}
+        aria-hidden={!isOpen}
+      >
+        <div className="overflow-hidden min-h-0">
+          <div
+            className={`border-t ${
+              dark ? 'border-[#3A3A3C]/70' : 'border-[#F2F2F7]'
+            } ${contentClassName}`}
+          >
+            {children}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// Accessible Apple-style toggle switch
+export function Switch({
+  checked,
+  onChange,
+  label,
+  disabled = false,
+  dark = false,
+  size = 'sm',
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label: string;
+  disabled?: boolean;
+  dark?: boolean;
+  size?: 'xs' | 'sm';
+}) {
+  const track = size === 'xs' ? 'w-7 h-4' : 'w-8 h-[18px]';
+  const thumb = size === 'xs' ? 'w-3 h-3' : 'w-[14px] h-[14px]';
+  const shift = size === 'xs' ? 'translate-x-[12px]' : 'translate-x-[14px]';
+
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className={`relative inline-flex items-center rounded-full shrink-0 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-[#0071E3] focus-visible:outline-offset-2 ${track} ${
+        checked
+          ? dark
+            ? 'bg-[#0A84FF]'
+            : 'bg-[#0071E3]'
+          : dark
+            ? 'bg-[#3A3A3C]'
+            : 'bg-[#D2D2D7]'
+      }`}
+    >
+      <span
+        className={`pointer-events-none block rounded-full bg-white shadow-[0_1px_2px_rgba(0,0,0,0.2)] transform transition-transform duration-150 ease-out ml-[2px] ${thumb} ${
+          checked ? shift : 'translate-x-0'
+        }`}
+      />
+    </button>
   );
 }
 
@@ -157,18 +385,18 @@ export function StatusText({
 }) {
   const styles = dark
     ? {
-        ok: { dot: 'bg-[#22C55E]', text: 'text-[#86EFAC]' },
-        info: { dot: 'bg-[#3B82F6]', text: 'text-[#93C5FD]' },
-        warning: { dot: 'bg-[#F59E0B]', text: 'text-[#FCD34D]' },
-        critical: { dot: 'bg-[#EF4444]', text: 'text-[#FCA5A5]' },
-        neutral: { dot: 'bg-[#64748B]', text: 'text-[#A8B3BF]' },
+        ok: { dot: 'bg-[#30D158]', text: 'text-[#86EFAC]' },
+        info: { dot: 'bg-[#0A84FF]', text: 'text-[#93C5FD]' },
+        warning: { dot: 'bg-[#FF9F0A]', text: 'text-[#FCD34D]' },
+        critical: { dot: 'bg-[#FF453A]', text: 'text-[#FCA5A5]' },
+        neutral: { dot: 'bg-[#636366]', text: 'text-[#A1A1A6]' },
       }[tone]
     : {
         ok: { dot: 'bg-[#16A34A]', text: 'text-[#15803D]' },
-        info: { dot: 'bg-[#2563EB]', text: 'text-[#1D4ED8]' },
+        info: { dot: 'bg-[#0071E3]', text: 'text-[#0066CC]' },
         warning: { dot: 'bg-[#D97706]', text: 'text-[#B45309]' },
         critical: { dot: 'bg-[#DC2626]', text: 'text-[#B91C1C]' },
-        neutral: { dot: 'bg-[#8B96A3]', text: 'text-[#647181]' },
+        neutral: { dot: 'bg-[#86868B]', text: 'text-[#6E6E73]' },
       }[tone];
 
   return (
@@ -197,8 +425,8 @@ export function SegmentedControl<T extends string>({
       role="tablist"
       className={`inline-flex items-center p-0.5 rounded-[8px] border ${
         dark
-          ? 'bg-[#11161C] border-[#303B47]'
-          : 'bg-[#F0F3F6] border-[#E4E9EF]'
+          ? 'bg-[#161618] border-[#3A3A3C]'
+          : 'bg-[#F2F2F7] border-[#E5E5EA]'
       }`}
     >
       {options.map((opt) => {
@@ -210,16 +438,16 @@ export function SegmentedControl<T extends string>({
             role="tab"
             aria-selected={active}
             onClick={() => onChange(opt.value)}
-            className={`whitespace-nowrap shrink-0 rounded-[6px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-[#2563EB] ${
-              size === 'xs' ? 'px-2.5 py-1 text-[11.5px]' : 'px-3 py-1.5 text-[12px]'
+            className={`whitespace-nowrap shrink-0 rounded-[6px] font-medium transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-[#0071E3] ${
+              size === 'xs' ? 'px-2.5 py-1 text-[11.5px]' : 'px-3 py-1 text-[12px]'
             } ${
               active
                 ? dark
-                  ? 'bg-[#2563EB] text-white'
-                  : 'bg-white text-[#17212B] shadow-[0_1px_2px_rgba(15,23,42,0.06)]'
+                  ? 'bg-[#3A3A3C] text-[#F5F5F7] shadow-[0_1px_2px_rgba(0,0,0,0.3)]'
+                  : 'bg-white text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.08)]'
                 : dark
-                  ? 'text-[#A8B3BF] hover:text-[#EDF2F7]'
-                  : 'text-[#647181] hover:text-[#17212B]'
+                  ? 'text-[#A1A1A6] hover:text-[#F5F5F7]'
+                  : 'text-[#6E6E73] hover:text-[#1D1D1F]'
             }`}
           >
             {opt.label}
@@ -255,17 +483,17 @@ export function SliderField({
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
-        <label htmlFor={id} className="text-[12.5px] font-medium text-[#17212B]">
+        <label htmlFor={id} className="text-[12.5px] font-medium text-[#1D1D1F]">
           {label}
         </label>
         <div className="flex items-center gap-2 font-mono tabular-nums text-[12px]">
           {modified && (
-            <span className="text-[#8B96A3] line-through text-[11px]">
+            <span className="text-[#86868B] line-through text-[11px]">
               {baselineValue}
               {unit}
             </span>
           )}
-          <span className={modified ? 'text-[#2563EB] font-medium' : 'text-[#17212B]'}>
+          <span className={modified ? 'text-[#0071E3] font-medium' : 'text-[#1D1D1F]'}>
             {value}
             {unit}
           </span>
@@ -281,7 +509,7 @@ export function SliderField({
         onChange={(e) => onChange(Number(e.target.value))}
         className="w-full mf-slider cursor-pointer"
       />
-      <div className="flex justify-between text-[10.5px] font-mono text-[#8B96A3]">
+      <div className="flex justify-between text-[10.5px] font-mono text-[#86868B]">
         <span>
           {min}
           {unit}
@@ -301,16 +529,18 @@ export function Button({
   size = 'sm',
   onClick,
   disabled = false,
+  loading = false,
   type = 'button',
   className = '',
   title,
   ariaLabel,
 }: {
   children: React.ReactNode;
-  variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
+  variant?: 'primary' | 'secondary' | 'ghost' | 'tertiary' | 'danger' | 'destructive';
   size?: 'xs' | 'sm' | 'md';
   onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void;
   disabled?: boolean;
+  loading?: boolean;
   type?: 'button' | 'submit' | 'reset';
   className?: string;
   title?: string;
@@ -318,26 +548,74 @@ export function Button({
 }) {
   const sizeCls =
     size === 'xs'
-      ? 'px-2.5 py-1 text-[11.5px] gap-1.5 rounded-[7px]'
+      ? 'h-7 px-2.5 text-[11.5px] gap-1.5 rounded-[7px]'
       : size === 'md'
-        ? 'px-4 py-2 text-[13px] gap-2 rounded-[8px]'
-        : 'px-3 py-1.5 text-[12.5px] gap-1.5 rounded-[7px]';
+        ? 'h-9 px-4 text-[13px] gap-2 rounded-[8px]'
+        : 'h-8 px-3 text-[12.5px] gap-1.5 rounded-[7px]';
+
+  const normalizedVariant =
+    variant === 'tertiary' ? 'ghost' : variant === 'destructive' ? 'danger' : variant;
 
   const variantCls = {
-    primary: 'bg-[#2563EB] text-white border border-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-50',
-    secondary: 'bg-white text-[#17212B] border border-[#E4E9EF] hover:bg-[#F5F7FA] hover:border-[#D3DBE4] disabled:opacity-50',
-    ghost: 'bg-transparent text-[#647181] border border-transparent hover:bg-[#F0F3F6] hover:text-[#17212B] disabled:opacity-50',
-    danger: 'bg-white text-[#B91C1C] border border-[#FECACA] hover:bg-[#FEF2F2] disabled:opacity-50',
-  }[variant];
+    primary: 'bg-[#0071E3] text-white border border-[#0071E3] hover:bg-[#0077ED] shadow-[0_1px_2px_rgba(0,113,227,0.2)] disabled:opacity-45',
+    secondary: 'bg-white text-[#1D1D1F] border border-[#E5E5EA] hover:bg-[#F5F5F7] hover:border-[#D2D2D7] disabled:opacity-45',
+    ghost: 'bg-transparent text-[#6E6E73] border border-transparent hover:bg-[#F2F2F7] hover:text-[#1D1D1F] disabled:opacity-45',
+    danger: 'bg-white text-[#B91C1C] border border-[#FECACA] hover:bg-[#FEF2F2] disabled:opacity-45',
+  }[normalizedVariant];
 
   return (
     <button
       type={type}
       onClick={onClick}
-      disabled={disabled}
+      disabled={disabled || loading}
       title={title}
       aria-label={ariaLabel}
-      className={`inline-flex items-center justify-center font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-[#2563EB] focus-visible:outline-offset-1 ${sizeCls} ${variantCls} ${className}`}
+      className={`inline-flex items-center justify-center font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-[#0071E3] focus-visible:outline-offset-1 ${sizeCls} ${variantCls} ${className}`}
+    >
+      {loading && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+      {children}
+    </button>
+  );
+}
+
+export function IconButton({
+  children,
+  onClick,
+  ariaLabel,
+  title,
+  dark = false,
+  active = false,
+  size = 'sm',
+  disabled = false,
+  className = '',
+}: {
+  children: React.ReactNode;
+  onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void;
+  ariaLabel: string;
+  title?: string;
+  dark?: boolean;
+  active?: boolean;
+  size?: 'xs' | 'sm' | 'md';
+  disabled?: boolean;
+  className?: string;
+}) {
+  const dim = size === 'xs' ? 'w-7 h-7 rounded-[6px]' : size === 'md' ? 'w-9 h-9 rounded-[8px]' : 'w-8 h-8 rounded-[7px]';
+  const tone = dark
+    ? active
+      ? 'bg-[#2C2C2E] text-[#F5F5F7] border border-[#3A3A3C]'
+      : 'bg-transparent text-[#A1A1A6] border border-transparent hover:bg-[#2C2C2E] hover:text-[#F5F5F7]'
+    : active
+      ? 'bg-[#F2F2F7] text-[#1D1D1F] border border-[#E5E5EA]'
+      : 'bg-transparent text-[#6E6E73] border border-transparent hover:bg-[#F2F2F7] hover:text-[#1D1D1F]';
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={ariaLabel}
+      title={title ?? ariaLabel}
+      className={`inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-[#0071E3] ${dim} ${tone} ${className}`}
     >
       {children}
     </button>
@@ -360,10 +638,10 @@ export function EmptyState({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center text-center py-12 px-6 border border-dashed border-[#D3DBE4] rounded-[10px] bg-[#FAFBFD]">
-      {icon && <div className="text-[#8B96A3] mb-3">{icon}</div>}
-      <h3 className="text-[14px] font-semibold text-[#17212B]">{title}</h3>
-      <p className="text-[12.5px] text-[#647181] mt-1 max-w-sm leading-relaxed">{description}</p>
+    <div className="flex flex-col items-center justify-center text-center py-12 px-6 border border-dashed border-[#D2D2D7] rounded-[12px] bg-[#FAFAFC]">
+      {icon && <div className="text-[#86868B] mb-3">{icon}</div>}
+      <h3 className="text-[14px] font-semibold text-[#1D1D1F]">{title}</h3>
+      <p className="text-[12.5px] text-[#6E6E73] mt-1 max-w-sm leading-relaxed">{description}</p>
       {action && <div className="mt-4">{action}</div>}
     </div>
   );
@@ -405,44 +683,40 @@ export function Drawer({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.16 }}
             onClick={onClose}
-            className="absolute inset-0 bg-[#0F172A]/25"
+            className="absolute inset-0 bg-black/25"
           />
           <motion.aside
             initial={{ x: '100%' }}
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
             transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-            className={`relative w-full ${widthClass} h-full flex flex-col border-l shadow-xl ${
+            className={`relative w-full ${widthClass} h-full flex flex-col border-l shadow-[0_12px_40px_rgba(0,0,0,0.14)] ${
               dark
-                ? 'bg-[#19212A] border-[#303B47] text-[#EDF2F7]'
-                : 'bg-white border-[#E4E9EF] text-[#17212B]'
+                ? 'bg-[#1C1C1E] border-[#3A3A3C] text-[#F5F5F7]'
+                : 'bg-white border-[#E5E5EA] text-[#1D1D1F]'
             }`}
           >
             <div
               className={`flex items-start justify-between gap-3 px-5 py-4 border-b shrink-0 ${
-                dark ? 'border-[#303B47]' : 'border-[#E4E9EF]'
+                dark ? 'border-[#3A3A3C]' : 'border-[#E5E5EA]'
               }`}
             >
               <div className="min-w-0">
-                <h2 className="text-[16px] font-semibold tracking-[-0.01em] truncate">{title}</h2>
+                <h2 className="text-[15.5px] font-semibold tracking-[-0.015em] truncate">{title}</h2>
                 {subtitle && (
-                  <p className={`text-[12px] mt-0.5 truncate ${dark ? 'text-[#A8B3BF]' : 'text-[#647181]'}`}>
+                  <p className={`text-[12px] mt-0.5 truncate ${dark ? 'text-[#A1A1A6]' : 'text-[#6E6E73]'}`}>
                     {subtitle}
                   </p>
                 )}
               </div>
-              <button
-                type="button"
+              <IconButton
                 onClick={onClose}
-                aria-label={`Close ${title}`}
-                className={`p-1.5 rounded-[7px] transition-colors cursor-pointer ${
-                  dark
-                    ? 'text-[#A8B3BF] hover:bg-[#202A35] hover:text-[#EDF2F7]'
-                    : 'text-[#647181] hover:bg-[#F0F3F6] hover:text-[#17212B]'
-                }`}
+                ariaLabel={`Close ${title}`}
+                dark={dark}
+                size="xs"
               >
                 <X className="w-4 h-4" />
-              </button>
+              </IconButton>
             </div>
             <div className={`flex-1 overflow-y-auto px-5 py-4 ${dark ? 'dt-scroll' : ''}`}>
               {children}
@@ -495,44 +769,40 @@ export function Modal({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.14 }}
             onClick={onClose}
-            className="absolute inset-0 bg-[#0F172A]/35"
+            className="absolute inset-0 bg-black/30"
           />
           <motion.div
             initial={{ opacity: 0, scale: 0.97, y: 8 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.97, y: 8 }}
             transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className={`relative w-full ${widthClass} rounded-[12px] border shadow-xl overflow-hidden ${
+            className={`relative w-full ${widthClass} rounded-[14px] border shadow-[0_20px_60px_rgba(0,0,0,0.18)] overflow-hidden ${
               dark
-                ? 'bg-[#19212A] border-[#303B47] text-[#EDF2F7]'
-                : 'bg-white border-[#E4E9EF] text-[#17212B]'
+                ? 'bg-[#1C1C1E] border-[#3A3A3C] text-[#F5F5F7]'
+                : 'bg-white border-[#E5E5EA] text-[#1D1D1F]'
             }`}
           >
             <div
               className={`flex items-start justify-between gap-3 px-5 py-4 border-b ${
-                dark ? 'border-[#303B47]' : 'border-[#E4E9EF]'
+                dark ? 'border-[#3A3A3C]' : 'border-[#E5E5EA]'
               }`}
             >
               <div>
-                <h2 className="text-[15px] font-semibold">{title}</h2>
+                <h2 className="text-[15px] font-semibold tracking-[-0.012em]">{title}</h2>
                 {subtitle && (
-                  <p className={`text-[12px] mt-0.5 ${dark ? 'text-[#A8B3BF]' : 'text-[#647181]'}`}>
+                  <p className={`text-[12px] mt-0.5 ${dark ? 'text-[#A1A1A6]' : 'text-[#6E6E73]'}`}>
                     {subtitle}
                   </p>
                 )}
               </div>
-              <button
-                type="button"
+              <IconButton
                 onClick={onClose}
-                aria-label={`Close ${title}`}
-                className={`p-1.5 rounded-[7px] cursor-pointer ${
-                  dark
-                    ? 'text-[#A8B3BF] hover:bg-[#202A35] hover:text-[#EDF2F7]'
-                    : 'text-[#647181] hover:bg-[#F0F3F6] hover:text-[#17212B]'
-                }`}
+                ariaLabel={`Close ${title}`}
+                dark={dark}
+                size="xs"
               >
                 <X className="w-4 h-4" />
-              </button>
+              </IconButton>
             </div>
             <div className="p-5 max-h-[80vh] overflow-y-auto">{children}</div>
           </motion.div>
@@ -571,7 +841,7 @@ export function ToastStack({
                 ? 'text-[#B45309]'
                 : t.tone === 'error'
                   ? 'text-[#B91C1C]'
-                  : 'text-[#2563EB]';
+                  : 'text-[#0071E3]';
           return (
             <motion.div
               key={t.id}
@@ -579,27 +849,22 @@ export function ToastStack({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 6, scale: 0.98 }}
               transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-              className="pointer-events-auto bg-white border border-[#E4E9EF] rounded-[10px] shadow-[0_8px_24px_rgba(15,23,42,0.08)] px-3.5 py-2.5 flex items-start gap-2.5"
+              className="pointer-events-auto bg-white border border-[#E5E5EA] rounded-[12px] shadow-[0_8px_28px_rgba(0,0,0,0.1)] px-3.5 py-2.5 flex items-start gap-2.5"
             >
               <Icon className={`w-4 h-4 mt-0.5 shrink-0 ${iconColor}`} />
               <div className="min-w-0 flex-1">
-                <div className="text-[12.5px] font-semibold text-[#17212B] leading-tight">
+                <div className="text-[12.5px] font-semibold text-[#1D1D1F] leading-tight">
                   {t.title}
                 </div>
                 {t.message && (
-                  <div className="text-[11.5px] text-[#647181] mt-0.5 leading-snug">
+                  <div className="text-[11.5px] text-[#6E6E73] mt-0.5 leading-snug">
                     {t.message}
                   </div>
                 )}
               </div>
-              <button
-                type="button"
-                onClick={() => onDismiss(t.id)}
-                aria-label="Dismiss notification"
-                className="text-[#8B96A3] hover:text-[#17212B] p-0.5 cursor-pointer"
-              >
+              <IconButton onClick={() => onDismiss(t.id)} ariaLabel="Dismiss notification" size="xs">
                 <X className="w-3.5 h-3.5" />
-              </button>
+              </IconButton>
             </motion.div>
           );
         })}

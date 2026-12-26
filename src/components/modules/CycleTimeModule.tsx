@@ -70,7 +70,7 @@ export function CycleTimeModule() {
     () => [
       { accessorKey: 'id', header: 'Cycle ID', cell: ({ row }) => <span className="font-mono font-semibold">{row.original.id}</span> },
       { accessorKey: 'truckId', header: 'Truck', cell: ({ row }) => <span className="font-mono">{row.original.truckId}</span> },
-      { accessorKey: 'routeId', header: 'Route', cell: ({ row }) => <span className="font-mono text-[#647181]">{row.original.routeId}</span> },
+      { accessorKey: 'routeId', header: 'Route', cell: ({ row }) => <span className="font-mono text-[#6E6E73]">{row.original.routeId}</span> },
       { accessorKey: 'shift', header: 'Shift' },
       { accessorKey: 'spottingMin', header: 'Spot', meta: { align: 'right' } },
       { accessorKey: 'loadingMin', header: 'Load', meta: { align: 'right' } },
@@ -131,14 +131,14 @@ export function CycleTimeModule() {
           <div className="h-[260px]">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={phaseBreakdown} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-                <CartesianGrid stroke="#EEF2F6" vertical={false} />
-                <XAxis dataKey="route" tick={{ fill: '#647181', fontSize: 12 }} axisLine={{ stroke: '#E4E9EF' }} tickLine={false} />
-                <YAxis tick={{ fill: '#647181', fontSize: 11 }} axisLine={false} tickLine={false} />
-                <Tooltip contentStyle={{ borderRadius: '8px', border: '1px solid #E4E9EF', fontSize: '12px' }} />
+                <CartesianGrid stroke="#F2F2F7" vertical={false} />
+                <XAxis dataKey="route" tick={{ fill: '#6E6E73', fontSize: 12 }} axisLine={{ stroke: '#E5E5EA' }} tickLine={false} />
+                <YAxis tick={{ fill: '#6E6E73', fontSize: 11 }} axisLine={false} tickLine={false} />
+                <Tooltip contentStyle={{ borderRadius: '8px', border: '1px solid #E5E5EA', fontSize: '12px' }} />
                 <Legend wrapperStyle={{ fontSize: '11.5px' }} />
                 <Bar dataKey="spotting" stackId="a" name="Spotting" fill="#94A3B8" />
                 <Bar dataKey="loading" stackId="a" name="Loading" fill="#475569" />
-                <Bar dataKey="loaded" stackId="a" name="Loaded haul" fill="#2563EB" />
+                <Bar dataKey="loaded" stackId="a" name="Loaded haul" fill="#0071E3" />
                 <Bar dataKey="dumping" stackId="a" name="Dumping" fill="#1E3A8A" />
                 <Bar dataKey="empty" stackId="a" name="Empty return" fill="#93C5FD" />
                 <Bar dataKey="wait" stackId="a" name="Queue wait" fill="#D97706" radius={[3, 3, 0, 0]} />
@@ -152,11 +152,11 @@ export function CycleTimeModule() {
           <div className="h-[260px]">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={histogram} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
-                <CartesianGrid stroke="#EEF2F6" vertical={false} />
-                <XAxis dataKey="label" tick={{ fill: '#647181', fontSize: 11.5 }} axisLine={{ stroke: '#E4E9EF' }} tickLine={false} />
-                <YAxis allowDecimals={false} tick={{ fill: '#647181', fontSize: 11 }} axisLine={false} tickLine={false} />
-                <Tooltip contentStyle={{ borderRadius: '8px', border: '1px solid #E4E9EF', fontSize: '12px' }} />
-                <Bar dataKey="count" name="Cycles" fill="#17212B" radius={[3, 3, 0, 0]} maxBarSize={38} />
+                <CartesianGrid stroke="#F2F2F7" vertical={false} />
+                <XAxis dataKey="label" tick={{ fill: '#6E6E73', fontSize: 11.5 }} axisLine={{ stroke: '#E5E5EA' }} tickLine={false} />
+                <YAxis allowDecimals={false} tick={{ fill: '#6E6E73', fontSize: 11 }} axisLine={false} tickLine={false} />
+                <Tooltip contentStyle={{ borderRadius: '8px', border: '1px solid #E5E5EA', fontSize: '12px' }} />
+                <Bar dataKey="count" name="Cycles" fill="#1D1D1F" radius={[3, 3, 0, 0]} maxBarSize={38} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -173,8 +173,8 @@ export function CycleTimeModule() {
           pushToast('success', 'Cycles exported', `${filtered.length} records written to CSV.`);
         }}
         renderSubComponent={(c) => (
-          <div className="text-[12px] text-[#647181]">
-            <span className="font-mono text-[#17212B] mr-2">{c.timestamp}</span>
+          <div className="text-[12px] text-[#6E6E73]">
+            <span className="font-mono text-[#1D1D1F] mr-2">{c.timestamp}</span>
             {c.abnormal ? `Anomaly note: ${c.anomalyReason}` : 'Cycle completed within normal variance envelope.'}
           </div>
         )}

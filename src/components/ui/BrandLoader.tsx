@@ -44,7 +44,7 @@ export function BrandLoader({ onDone }: { onDone: () => void }) {
           initial={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-          className="fixed inset-0 z-[100] bg-[#11161C] text-[#EDF2F7] flex flex-col items-center justify-center px-6"
+          className="fixed inset-0 z-[100] bg-[#161618] text-[#EDF2F7] flex flex-col items-center justify-center px-6"
           role="status"
           aria-live="polite"
           aria-label="Loading MineFlow Intelligence"
@@ -54,7 +54,7 @@ export function BrandLoader({ onDone }: { onDone: () => void }) {
             <svg viewBox="0 0 80 80" className="w-full h-full" fill="none">
               <motion.polygon
                 points="40,8 70,24 64,56 40,72 16,56 10,24"
-                stroke="#303B47"
+                stroke="#3A3A3C"
                 strokeWidth="1.5"
                 initial={{ pathLength: 0, opacity: 0.2 }}
                 animate={{ pathLength: 1, opacity: 1 }}
@@ -62,7 +62,7 @@ export function BrandLoader({ onDone }: { onDone: () => void }) {
               />
               <motion.polygon
                 points="40,18 60,29 56,51 40,62 24,51 20,29"
-                stroke="#647181"
+                stroke="#6E6E73"
                 strokeWidth="1.5"
                 initial={{ pathLength: 0, opacity: 0.2 }}
                 animate={{ pathLength: 1, opacity: 1 }}
@@ -70,9 +70,9 @@ export function BrandLoader({ onDone }: { onDone: () => void }) {
               />
               <motion.polygon
                 points="40,28 50,33.5 48,45.5 40,51 32,45.5 30,33.5"
-                stroke="#2563EB"
+                stroke="#0071E3"
                 strokeWidth="2"
-                fill="#2563EB"
+                fill="#0071E3"
                 fillOpacity="0.16"
                 initial={{ scale: 0.85, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
@@ -98,9 +98,9 @@ export function BrandLoader({ onDone }: { onDone: () => void }) {
           </div>
 
           <div className="w-72 max-w-full mt-7">
-            <div className="h-[2px] w-full bg-[#202A35] overflow-hidden rounded-full">
+            <div className="h-[2px] w-full bg-[#2C2C2E] overflow-hidden rounded-full">
               <div
-                className="h-full bg-[#2563EB] transition-transform duration-75 origin-left"
+                className="h-full bg-[#0071E3] transition-transform duration-75 origin-left"
                 style={{ transform: `scaleX(${progress / 100})` }}
               />
             </div>

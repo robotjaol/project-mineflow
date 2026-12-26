@@ -147,12 +147,12 @@ export function DataTable<T extends Record<string, any>>({
   };
 
   return (
-    <div className="bg-white border border-[#E4E9EF] rounded-[10px] overflow-hidden">
+    <div className="bg-white border border-[#E5E5EA] rounded-[12px] overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
       {/* Toolbar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-4 py-3 border-b border-[#E4E9EF]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-4 py-3 border-b border-[#E5E5EA]">
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           <div className="relative w-full sm:w-[240px]">
-            <Search className="w-3.5 h-3.5 text-[#8B96A3] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-3.5 h-3.5 text-[#86868B] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={globalFilter}
@@ -162,14 +162,14 @@ export function DataTable<T extends Record<string, any>>({
               }}
               placeholder={searchPlaceholder}
               aria-label={searchPlaceholder}
-              className="w-full h-8 pl-8 pr-3 text-[12.5px] bg-[#F5F7FA] border border-[#E4E9EF] rounded-[7px] text-[#17212B] placeholder:text-[#8B96A3] focus:outline-none focus:border-[#2563EB] focus:bg-white transition-colors"
+              className="w-full h-8 pl-8 pr-3 text-[12.5px] bg-[#F5F5F7] border border-transparent rounded-[8px] text-[#1D1D1F] placeholder:text-[#86868B] focus:outline-none focus:border-[#0071E3] focus:bg-white transition-colors"
             />
           </div>
           {toolbarExtra}
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <span className="text-[11.5px] font-mono tabular-nums text-[#8B96A3] mr-1 hidden md:inline">
+          <span className="text-[11.5px] font-mono tabular-nums text-[#86868B] mr-1 hidden md:inline">
             {sortedData.length} rows
           </span>
           <Button
@@ -188,17 +188,17 @@ export function DataTable<T extends Record<string, any>>({
                 onClick={() => setColMenuOpen((o) => !o)}
                 ariaLabel="Configure columns"
               >
-                <Columns3 className="w-3.5 h-3.5 text-[#647181]" />
+                <Columns3 className="w-3.5 h-3.5 text-[#6E6E73]" />
                 <span>Columns</span>
               </Button>
               {colMenuOpen && (
                 <>
                   <div className="fixed inset-0 z-20" onClick={() => setColMenuOpen(false)} />
-                  <div className="absolute right-0 mt-1.5 z-30 w-48 bg-white border border-[#E4E9EF] rounded-[9px] shadow-lg py-1.5">
+                  <div className="absolute right-0 mt-1.5 z-30 w-48 bg-white border border-[#E5E5EA] rounded-[10px] shadow-lg py-1.5">
                     {hideableCols.map((col) => (
                       <label
                         key={col.colId}
-                        className="flex items-center gap-2 px-3 py-1.5 text-[12px] text-[#17212B] hover:bg-[#F5F7FA] cursor-pointer"
+                        className="flex items-center gap-2 px-3 py-1.5 text-[12px] text-[#1D1D1F] hover:bg-[#F5F5F7] cursor-pointer"
                       >
                         <input
                           type="checkbox"
@@ -206,7 +206,7 @@ export function DataTable<T extends Record<string, any>>({
                           onChange={() =>
                             setHiddenCols((prev) => ({ ...prev, [col.colId]: !prev[col.colId] }))
                           }
-                          className="rounded border-[#CBD5E1] text-[#2563EB] focus:ring-[#2563EB]"
+                          className="rounded border-[#D2D2D7] text-[#0071E3] focus:ring-[#0071E3]"
                         />
                         <span className="truncate">{String(col.header)}</span>
                       </label>
@@ -218,7 +218,7 @@ export function DataTable<T extends Record<string, any>>({
           )}
           {onExportCsv && (
             <Button size="xs" variant="secondary" onClick={onExportCsv}>
-              <Download className="w-3.5 h-3.5 text-[#647181]" />
+              <Download className="w-3.5 h-3.5 text-[#6E6E73]" />
               <span>Export CSV</span>
             </Button>
           )}
@@ -243,7 +243,7 @@ export function DataTable<T extends Record<string, any>>({
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left min-w-[680px]">
-            <thead className="bg-[#F8FAFC] border-b border-[#E4E9EF] sticky top-0 z-10">
+            <thead className="bg-[#FAFAFC] border-b border-[#E5E5EA] sticky top-0 z-10">
               <tr>
                 {visibleColumns.map((col) => {
                   const canSort = col.enableSorting !== false && Boolean(col.accessorKey);
@@ -252,7 +252,7 @@ export function DataTable<T extends Record<string, any>>({
                   return (
                     <th
                       key={col.colId}
-                      className={`px-3.5 h-9 text-[11.5px] font-medium text-[#647181] whitespace-nowrap select-none ${
+                      className={`px-3.5 h-9 text-[11.5px] font-medium text-[#6E6E73] whitespace-nowrap select-none ${
                         align === 'right' ? 'text-right' : 'text-left'
                       }`}
                     >
@@ -260,19 +260,19 @@ export function DataTable<T extends Record<string, any>>({
                         <button
                           type="button"
                           onClick={() => toggleSort(col.accessorKey ?? col.colId)}
-                          className={`inline-flex items-center gap-1 hover:text-[#17212B] transition-colors cursor-pointer ${
+                          className={`inline-flex items-center gap-1 hover:text-[#1D1D1F] transition-colors cursor-pointer ${
                             align === 'right' ? 'flex-row-reverse' : ''
                           }`}
                         >
                           <span>{typeof col.header === 'function' ? col.header() : col.header}</span>
                           {isSorted ? (
                             sortDesc ? (
-                              <ArrowDown className="w-3 h-3 text-[#2563EB]" />
+                              <ArrowDown className="w-3 h-3 text-[#0071E3]" />
                             ) : (
-                              <ArrowUp className="w-3 h-3 text-[#2563EB]" />
+                              <ArrowUp className="w-3 h-3 text-[#0071E3]" />
                             )
                           ) : (
-                            <ArrowUpDown className="w-3 h-3 text-[#C2CCD8]" />
+                            <ArrowUpDown className="w-3 h-3 text-[#C7C7CC]" />
                           )}
                         </button>
                       ) : typeof col.header === 'function' ? (
@@ -285,7 +285,7 @@ export function DataTable<T extends Record<string, any>>({
                 })}
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#EEF2F6]">
+            <tbody className="divide-y divide-[#F2F2F7]">
               {pageRows.map((item, idx) => {
                 const rowId = getRowId ? getRowId(item) : String((item as Record<string, unknown>).id ?? `${safePageIndex}-${idx}`);
                 const isSelected = Boolean(selectedRowId && selectedRowId === rowId);
@@ -301,7 +301,7 @@ export function DataTable<T extends Record<string, any>>({
                     <tr
                       onClick={onRowClick ? () => onRowClick(item) : undefined}
                       className={`transition-colors ${compactMode ? 'h-8' : 'h-10'} ${
-                        isSelected ? 'bg-[#2563EB]/[0.06]' : 'hover:bg-[#F5F7FA]'
+                        isSelected ? 'bg-[#0071E3]/[0.06]' : 'hover:bg-[#FAFAFC]'
                       } ${onRowClick ? 'cursor-pointer' : ''}`}
                     >
                       {visibleColumns.map((col) => {
@@ -314,7 +314,7 @@ export function DataTable<T extends Record<string, any>>({
                         return (
                           <td
                             key={col.colId}
-                            className={`px-3.5 text-[12.5px] text-[#17212B] whitespace-nowrap ${
+                            className={`px-3.5 text-[12.5px] text-[#1D1D1F] whitespace-nowrap ${
                               align === 'right' ? 'text-right font-mono tabular-nums' : ''
                             }`}
                           >
@@ -324,10 +324,10 @@ export function DataTable<T extends Record<string, any>>({
                       })}
                     </tr>
                     {isExpanded && renderSubComponent && (
-                      <tr className="bg-[#F8FAFC]">
+                      <tr className="bg-[#FAFAFC]">
                         <td
                           colSpan={visibleColumns.length}
-                          className="px-4 py-3 border-t border-[#EEF2F6]"
+                          className="px-4 py-3 border-t border-[#F2F2F7]"
                         >
                           {renderSubComponent(item)}
                         </td>
@@ -343,7 +343,7 @@ export function DataTable<T extends Record<string, any>>({
 
       {/* Pagination */}
       {pageCount > 1 && (
-        <div className="flex items-center justify-between px-4 py-2.5 border-t border-[#E4E9EF] bg-[#FAFBFD] text-[12px] text-[#647181]">
+        <div className="flex items-center justify-between px-4 py-2.5 border-t border-[#E5E5EA] bg-[#FAFAFC] text-[12px] text-[#6E6E73]">
           <span className="font-mono tabular-nums">
             Page {safePageIndex + 1} of {pageCount} · {sortedData.length} records
           </span>

@@ -16,9 +16,15 @@ import {
   generateShiftProduction,
   runHaulageOptimization,
 } from '../simulation/engine';
-import { HAZARD_PRESETS, WEATHER_EFFECTS } from '../simulation/operations';
+import {
+  HAZARD_PRESETS,
+  WEATHER_EFFECTS,
+  applyOperationalModifiersToSnapshot,
+  decodeScenarioShareParam,
+} from '../simulation/operations';
 import { clearAllStored, loadStored, saveStored } from '../utils/storage';
 import type {
+  BayDetourTarget,
   CameraMode,
   CycleRecord,
   DispatchAlgorithm,
@@ -37,6 +43,7 @@ import type {
   OperationalAlert,
   OperationalSnapshot,
   OperationalZone,
+  OreBlockCell,
   PredictiveForecastPoint,
   RoadHazardKind,
   ScenarioDefinition,
@@ -111,6 +118,23 @@ export interface MineContextValue {
   scheduleUnitPm: (unitId: string, component: string, windowLabel: string) => void;
   unscheduleUnitPm: (id: string) => void;
 
+  // Autonomous Haulage System (AHS), ore block model & bay detours
+  ahsMode: boolean;
+  setAhsMode: (enabled: boolean) => void;
+  oreCutoffGrade: number;
+  setOreCutoffGrade: (grade: number) => void;
+  selectedBlock: OreBlockCell | null;
+  setSelectedBlock: (block: OreBlockCell | null) => void;
+  detourUnits: Record<string, BayDetourTarget>;
+  toggleUnitDetour: (unitId: string, target: BayDetourTarget | null) => void;
+  executeMitigation: (actionType: 'clear_hazards' | 'enable_ahs' | 'release_holds' | 'apply_opt' | 'clear_weather' | 'enable_tkph_guard') => void;
+  ambientTempC: number;
+  setAmbientTempC: (tempC: number) => void;
+  carbonPriceUsd: number;
+  setCarbonPriceUsd: (price: number) => void;
+  tkphGovernorEnabled: boolean;
+  setTkphGovernorEnabled: (enabled: boolean) => void;
+
   // Dispatch algorithm & live unit holds
   dispatchAlgorithm: DispatchAlgorithm;
   setDispatchAlgorithm: (alg: DispatchAlgorithm) => void;
@@ -158,6 +182,7 @@ export interface MineContextValue {
   cycleRecords: CycleRecord[];
   predictiveForecast: PredictiveForecastPoint[];
   snapshot: OperationalSnapshot;
+  baselineSnapshot: OperationalSnapshot;
   alerts: OperationalAlert[];
   acknowledgeAlert: (id: string) => void;
   acknowledgeAllAlerts: () => void;
@@ -200,6 +225,8 @@ const DEFAULT_LAYERS: SpatialLayerState = {
   gisGrid: true,
   slopeHeatmap: false,
   drillBlast: true,
+  blockModel: false,
+  trolleyRamp: false,
 };
 
 const INITIAL_RADIO: DispatchRadioEvent[] = [
@@ -287,6 +314,30 @@ export function MineProvider({ children }: { children: React.ReactNode }) {
     loadStored<ScheduledPmRecord[]>('scheduledPms', []),
   );
 
+  const sharedUrlState = useMemo(() => {
+    if (typeof window === 'undefined') return null;
+    const params = new URLSearchParams(window.location.search);
+    return decodeScenarioShareParam(params.get('scn'));
+  }, []);
+
+  const [ahsMode, setAhsModeState] = useState<boolean>(() =>
+    sharedUrlState ? sharedUrlState.ahs : loadStored<boolean>('ahsMode', false),
+  );
+  const [oreCutoffGrade, setOreCutoffGrade] = useState<number>(() =>
+    sharedUrlState ? sharedUrlState.cut : loadStored<number>('oreCutoffGrade', 0.75),
+  );
+  const [ambientTempC, setAmbientTempC] = useState<number>(() =>
+    loadStored<number>('ambientTempC', 41),
+  );
+  const [carbonPriceUsd, setCarbonPriceUsd] = useState<number>(() =>
+    loadStored<number>('carbonPriceUsd', 45),
+  );
+  const [tkphGovernorEnabled, setTkphGovernorEnabled] = useState<boolean>(() =>
+    loadStored<boolean>('tkphGovernorEnabled', false),
+  );
+  const [selectedBlock, setSelectedBlock] = useState<OreBlockCell | null>(null);
+  const [detourUnits, setDetourUnits] = useState<Record<string, BayDetourTarget>>({});
+
   const [dispatchAlgorithm, setDispatchAlgorithm] = useState<DispatchAlgorithm>(() =>
     loadStored<DispatchAlgorithm>('dispatchAlgorithm', 'dynamic_mf'),
   );
@@ -333,6 +384,11 @@ export function MineProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => { saveStored('weatherMode', weatherMode); }, [weatherMode]);
   useEffect(() => { saveStored('segmentHazards', segmentHazards); }, [segmentHazards]);
   useEffect(() => { saveStored('scheduledPms', scheduledPms); }, [scheduledPms]);
+  useEffect(() => { saveStored('ahsMode', ahsMode); }, [ahsMode]);
+  useEffect(() => { saveStored('oreCutoffGrade', oreCutoffGrade); }, [oreCutoffGrade]);
+  useEffect(() => { saveStored('ambientTempC', ambientTempC); }, [ambientTempC]);
+  useEffect(() => { saveStored('carbonPriceUsd', carbonPriceUsd); }, [carbonPriceUsd]);
+  useEffect(() => { saveStored('tkphGovernorEnabled', tkphGovernorEnabled); }, [tkphGovernorEnabled]);
   useEffect(() => { saveStored('layers', layers); }, [layers]);
   useEffect(() => { saveStored('graphicsQuality', graphicsQuality); }, [graphicsQuality]);
   useEffect(() => { saveStored('animationIntensity', animationIntensity); }, [animationIntensity]);
@@ -615,10 +671,27 @@ export function MineProvider({ children }: { children: React.ReactNode }) {
     [scenarios, haulageParams, config, routes, zones, optimization.baseline],
   );
 
-  const snapshot = useMemo(
+  const rawBaselineSnapshot = useMemo(
     () => computeSnapshot(fleet, shiftProduction, optimization, haulageParams, appliedOptimized),
     [fleet, shiftProduction, optimization, haulageParams, appliedOptimized],
   );
+
+  const baselineSnapshot = useMemo(
+    () => applyOperationalModifiersToSnapshot(rawBaselineSnapshot, false, 0, 0, 'clear', false, false),
+    [rawBaselineSnapshot],
+  );
+
+  const snapshot = useMemo(() => {
+    return applyOperationalModifiersToSnapshot(
+      rawBaselineSnapshot,
+      ahsMode,
+      scheduledPms.length,
+      heldUnitIds.length,
+      weatherMode,
+      layers.trolleyRamp,
+      tkphGovernorEnabled,
+    );
+  }, [rawBaselineSnapshot, ahsMode, scheduledPms.length, heldUnitIds.length, weatherMode, layers.trolleyRamp, tkphGovernorEnabled]);
 
   const rawAlerts = useMemo(
     () => generateAlerts(fleet, zones, routes, config),
@@ -674,6 +747,13 @@ export function MineProvider({ children }: { children: React.ReactNode }) {
     setWeatherModeState('clear');
     setSegmentHazards({});
     setScheduledPms([]);
+    setAhsModeState(false);
+    setOreCutoffGrade(0.75);
+    setAmbientTempC(41);
+    setCarbonPriceUsd(45);
+    setTkphGovernorEnabled(false);
+    setDetourUnits({});
+    setSelectedBlock(null);
     setShowLabels3D(true);
     setGraphicsQuality('high');
     setAnimationIntensity('standard');
@@ -834,6 +914,72 @@ export function MineProvider({ children }: { children: React.ReactNode }) {
     pushToast('info', 'PM canceled', 'Removed maintenance slot from schedule.');
   }, [pushToast]);
 
+  const setAhsMode = useCallback((enabled: boolean) => {
+    setAhsModeState(enabled);
+    const mm = Math.floor(simTimeMinutes) % 1440;
+    const stamp = `${String((6 + Math.floor(mm / 60)) % 24).padStart(2, '0')}:${String(mm % 60).padStart(2, '0')}`;
+    const nextEvt: LiveOperationalEvent = {
+      id: `EVT-${Date.now()}`,
+      time: stamp,
+      category: 'Dispatch',
+      severity: 'info',
+      message: enabled
+        ? 'Autonomous Haulage System (AHS) activated. Optimized speed profiles and low fatigue drift active.'
+        : 'Reverted haul fleet to manned operator profiles.',
+    };
+    setLiveEvents((prev) => [nextEvt, ...prev].slice(0, 40));
+    pushRadioEvent('AHS', enabled ? 'Autonomous convoy control engaged.' : 'Returned to manual operator control.', enabled ? 'ok' : 'info');
+    pushToast(
+      enabled ? 'success' : 'info',
+      enabled ? 'AHS Mode Enabled' : 'Manned Mode Restored',
+      enabled ? 'Optimized ramp speed profiles, tighter convoy spacing, and reduced fatigue active.' : 'Standard manned speed and fatigue profiles restored.',
+    );
+  }, [simTimeMinutes, pushRadioEvent, pushToast]);
+
+  const toggleUnitDetour = useCallback((unitId: string, target: BayDetourTarget | null) => {
+    setDetourUnits((prev) => {
+      const next = { ...prev };
+      if (!target) delete next[unitId];
+      else next[unitId] = target;
+      return next;
+    });
+    const mm = Math.floor(simTimeMinutes) % 1440;
+    const stamp = `${String((6 + Math.floor(mm / 60)) % 24).padStart(2, '0')}:${String(mm % 60).padStart(2, '0')}`;
+    const label = target === 'fuel' ? 'Fuel Bay' : target === 'workshop' ? 'Workshop Bay' : 'Haul Route';
+    const nextEvt: LiveOperationalEvent = {
+      id: `EVT-${Date.now()}`,
+      time: stamp,
+      category: target === 'workshop' ? 'Maintenance' : 'Dispatch',
+      severity: 'info',
+      unitId,
+      message: target
+        ? `${unitId} detouring to ${label} (Z-FAC-01).`
+        : `${unitId} returned to assigned haul loop.`,
+    };
+    setLiveEvents((prev) => [nextEvt, ...prev].slice(0, 40));
+    pushToast('info', target ? `Routing ${unitId} to ${label}` : `${unitId} returning to haul`, target ? 'Live 3D detour path active.' : 'Normal production cycle resumed.');
+  }, [simTimeMinutes, pushToast]);
+
+  const executeMitigation = useCallback((actionType: 'clear_hazards' | 'enable_ahs' | 'release_holds' | 'apply_opt' | 'clear_weather' | 'enable_tkph_guard') => {
+    if (actionType === 'clear_hazards') {
+      clearAllHazards();
+    } else if (actionType === 'enable_ahs') {
+      setAhsMode(true);
+    } else if (actionType === 'release_holds') {
+      setHeldUnitIds([]);
+      pushToast('success', 'All holds released', 'Held trucks returned to active haul circuits.');
+    } else if (actionType === 'clear_weather') {
+      setWeatherMode('clear');
+    } else if (actionType === 'apply_opt') {
+      setAppliedOptimized(true);
+      setTruckOverrides({});
+      pushToast('success', 'Optimization applied', 'Matched truck-to-shovel allocation updated live.');
+    } else if (actionType === 'enable_tkph_guard') {
+      setTkphGovernorEnabled(true);
+      pushToast('success', 'TKPH guard enabled', 'Over-limit haul trucks governed below 95% tire thermal capacity.');
+    }
+  }, [clearAllHazards, setAhsMode, setWeatherMode, pushToast]);
+
   const applyOptimizationToTwin = useCallback(() => {
     setAppliedOptimized(true);
     setTruckOverrides({});
@@ -955,6 +1101,21 @@ export function MineProvider({ children }: { children: React.ReactNode }) {
       scheduledPms,
       scheduleUnitPm,
       unscheduleUnitPm,
+      ahsMode,
+      setAhsMode,
+      oreCutoffGrade,
+      setOreCutoffGrade,
+      selectedBlock,
+      setSelectedBlock,
+      detourUnits,
+      toggleUnitDetour,
+      executeMitigation,
+      ambientTempC,
+      setAmbientTempC,
+      carbonPriceUsd,
+      setCarbonPriceUsd,
+      tkphGovernorEnabled,
+      setTkphGovernorEnabled,
       layers,
       toggleLayer,
       setLayers,
@@ -1002,6 +1163,7 @@ export function MineProvider({ children }: { children: React.ReactNode }) {
       cycleRecords,
       predictiveForecast,
       snapshot,
+      baselineSnapshot,
       alerts,
       acknowledgeAlert,
       acknowledgeAllAlerts,
@@ -1037,6 +1199,18 @@ export function MineProvider({ children }: { children: React.ReactNode }) {
       scheduledPms,
       scheduleUnitPm,
       unscheduleUnitPm,
+      ahsMode,
+      setAhsMode,
+      oreCutoffGrade,
+      setOreCutoffGrade,
+      selectedBlock,
+      setSelectedBlock,
+      detourUnits,
+      toggleUnitDetour,
+      executeMitigation,
+      ambientTempC,
+      carbonPriceUsd,
+      tkphGovernorEnabled,
       layers,
       toggleLayer,
       graphicsQuality,
@@ -1075,6 +1249,7 @@ export function MineProvider({ children }: { children: React.ReactNode }) {
       cycleRecords,
       predictiveForecast,
       snapshot,
+      baselineSnapshot,
       alerts,
       acknowledgeAlert,
       acknowledgeAllAlerts,

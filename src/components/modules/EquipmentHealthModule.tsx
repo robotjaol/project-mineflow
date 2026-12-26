@@ -11,9 +11,9 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { CalendarCheck2, Wrench, X } from 'lucide-react';
+import { CalendarCheck2, CalendarDays, Wrench, X } from 'lucide-react';
 import { useMine } from '../../context/MineContext';
-import { computeComponentRulSchedule } from '../../simulation/operations';
+import { AHS_PROFILES, computeComponentRulSchedule, computeMaintenanceGantt } from '../../simulation/operations';
 import type { EquipmentUnit } from '../../types/mine';
 import { DataTable } from '../ui/DataTable';
 import { Card, KpiCard, PageHeader, SectionHeader, SliderField, StatusText } from '../ui/Primitives';
@@ -21,10 +21,27 @@ import { Card, KpiCard, PageHeader, SectionHeader, SliderField, StatusText } fro
 type RulFilter = 'all' | 'urgent' | 'watch';
 
 export function EquipmentHealthModule() {
-  const { fleet, config, updateConfig, scheduledPms, scheduleUnitPm, unscheduleUnitPm } = useMine();
+  const {
+    fleet,
+    config,
+    updateConfig,
+    scheduledPms,
+    scheduleUnitPm,
+    unscheduleUnitPm,
+    ahsMode,
+    heldUnitIds,
+    snapshot,
+  } = useMine();
   const [rulFilter, setRulFilter] = useState<RulFilter>('all');
 
+  const ahsProfile = ahsMode ? AHS_PROFILES.autonomous : AHS_PROFILES.manned;
   const rulSchedule = useMemo(() => computeComponentRulSchedule(fleet), [fleet]);
+  const ganttTasks = useMemo(
+    () => computeMaintenanceGantt(scheduledPms, rulSchedule),
+    [scheduledPms, rulSchedule],
+  );
+  const ganttBays = ['Bay 1 (Heavy)', 'Bay 2 (PM Lube)', 'Bay 3 (Tyre & Hyd)'] as const;
+  const ganttDays = ['Day 1', 'Day 2', 'Day 3', 'Day 4', 'Day 5', 'Day 6', 'Day 7'];
   const urgentRulCount = useMemo(
     () => rulSchedule.filter((r) => r.urgency === 'Critical' || r.urgency === 'Urgent').length,
     [rulSchedule],
@@ -130,10 +147,10 @@ export function EquipmentHealthModule() {
           <div className="h-[250px]">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={vibChart} margin={{ top: 10, right: 14, left: -14, bottom: 0 }}>
-                <CartesianGrid stroke="#EEF2F6" vertical={false} />
-                <XAxis dataKey="id" tick={{ fill: '#647181', fontSize: 11 }} axisLine={{ stroke: '#E4E9EF' }} tickLine={false} />
-                <YAxis tick={{ fill: '#647181', fontSize: 11 }} axisLine={false} tickLine={false} />
-                <Tooltip contentStyle={{ borderRadius: '8px', border: '1px solid #E4E9EF', fontSize: '12px' }} />
+                <CartesianGrid stroke="#F2F2F7" vertical={false} />
+                <XAxis dataKey="id" tick={{ fill: '#6E6E73', fontSize: 11 }} axisLine={{ stroke: '#E5E5EA' }} tickLine={false} />
+                <YAxis tick={{ fill: '#6E6E73', fontSize: 11 }} axisLine={false} tickLine={false} />
+                <Tooltip contentStyle={{ borderRadius: '8px', border: '1px solid #E5E5EA', fontSize: '12px' }} />
                 <ReferenceLine y={config.vibrationWarningThreshold} stroke="#D97706" strokeDasharray="4 4" />
                 <ReferenceLine y={config.vibrationCriticalThreshold} stroke="#DC2626" strokeDasharray="4 4" />
                 <Bar dataKey="vib" name="Vibration (mm/s)" radius={[3, 3, 0, 0]} maxBarSize={28}>
@@ -145,7 +162,7 @@ export function EquipmentHealthModule() {
                           ? '#DC2626'
                           : entry.vib >= config.vibrationWarningThreshold
                             ? '#D97706'
-                            : '#2563EB'
+                            : '#0071E3'
                       }
                     />
                   ))}
@@ -207,7 +224,7 @@ export function EquipmentHealthModule() {
             title="Predictive Component RUL Scheduler"
             description="Remaining useful life ranked across engines, hydraulic pumps, transmissions, tires, and final drives."
             action={
-              <div className="inline-flex items-center rounded-[7px] border border-[#E4E9EF] bg-[#F8FAFC] p-0.5 text-[11.5px]">
+              <div className="inline-flex items-center rounded-[7px] border border-[#E5E5EA] bg-[#FAFAFC] p-0.5 text-[11.5px]">
                 {(
                   [
                     { id: 'all', label: 'All' },
@@ -221,8 +238,8 @@ export function EquipmentHealthModule() {
                     onClick={() => setRulFilter(tab.id)}
                     className={`px-2.5 py-1 rounded-[5px] font-medium cursor-pointer transition-colors ${
                       rulFilter === tab.id
-                        ? 'bg-[#2563EB] text-white'
-                        : 'text-[#647181] hover:text-[#17212B]'
+                        ? 'bg-[#0071E3] text-white'
+                        : 'text-[#6E6E73] hover:text-[#1D1D1F]'
                     }`}
                   >
                     {tab.label}
@@ -233,7 +250,7 @@ export function EquipmentHealthModule() {
           />
           <div className="overflow-x-auto -mx-5 px-5">
             <table className="w-full text-left border-collapse min-w-[680px]">
-              <thead className="border-b border-[#E4E9EF] text-[11.5px] font-medium text-[#647181]">
+              <thead className="border-b border-[#E5E5EA] text-[11.5px] font-medium text-[#6E6E73]">
                 <tr>
                   <th className="py-2 pr-3">Unit</th>
                   <th className="py-2 px-3">Component</th>
@@ -244,10 +261,10 @@ export function EquipmentHealthModule() {
                   <th className="py-2 pl-3 text-right">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#EEF2F6] text-[12.5px]">
+              <tbody className="divide-y divide-[#F2F2F7] text-[12.5px]">
                 {filteredRul.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-6 text-center text-[#8B96A3]">
+                    <td colSpan={7} className="py-6 text-center text-[#86868B]">
                       No components match this urgency filter.
                     </td>
                   </tr>
@@ -262,27 +279,27 @@ export function EquipmentHealthModule() {
                         : item.urgency === 'Urgent'
                           ? '#D97706'
                           : item.urgency === 'Watch'
-                            ? '#2563EB'
+                            ? '#0071E3'
                             : '#16A34A';
                     return (
-                      <tr key={item.id} className="hover:bg-[#F8FAFC] transition-colors">
+                      <tr key={item.id} className="hover:bg-[#FAFAFC] transition-colors">
                         <td className="py-2.5 pr-3">
-                          <div className="font-mono font-semibold text-[#17212B]">{item.unitId}</div>
-                          <div className="text-[11px] text-[#8B96A3]">{item.model}</div>
+                          <div className="font-mono font-semibold text-[#1D1D1F]">{item.unitId}</div>
+                          <div className="text-[11px] text-[#86868B]">{item.model}</div>
                         </td>
-                        <td className="py-2.5 px-3 font-medium text-[#17212B]">{item.component}</td>
-                        <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#17212B]">
+                        <td className="py-2.5 px-3 font-medium text-[#1D1D1F]">{item.component}</td>
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#1D1D1F]">
                           {item.remainingHours.toLocaleString()} h
                         </td>
                         <td className="py-2.5 px-3">
                           <div className="flex items-center gap-2">
-                            <div className="flex-1 h-1.5 bg-[#EEF2F6] rounded-full overflow-hidden">
+                            <div className="flex-1 h-1.5 bg-[#F2F2F7] rounded-full overflow-hidden">
                               <div
                                 className="h-full rounded-full transition-all"
                                 style={{ width: `${item.lifePct}%`, backgroundColor: barColor }}
                               />
                             </div>
-                            <span className="font-mono text-[11px] tabular-nums text-[#647181] w-10 text-right">
+                            <span className="font-mono text-[11px] tabular-nums text-[#6E6E73] w-10 text-right">
                               {item.lifePct.toFixed(0)}%
                             </span>
                           </div>
@@ -299,7 +316,7 @@ export function EquipmentHealthModule() {
                             }
                           />
                         </td>
-                        <td className="py-2.5 px-3 text-[12px] text-[#647181]">
+                        <td className="py-2.5 px-3 text-[12px] text-[#6E6E73]">
                           {item.recommendedWindow} ({item.estimatedDowntimeH}h)
                         </td>
                         <td className="py-2.5 pl-3 text-right">
@@ -318,9 +335,9 @@ export function EquipmentHealthModule() {
                               onClick={() =>
                                 scheduleUnitPm(item.unitId, item.component, item.recommendedWindow)
                               }
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[6px] border border-[#E4E9EF] bg-white text-[#17212B] text-[11.5px] font-medium hover:bg-[#F5F7FA] hover:border-[#CBD5E1] cursor-pointer whitespace-nowrap"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[6px] border border-[#E5E5EA] bg-white text-[#1D1D1F] text-[11.5px] font-medium hover:bg-[#F5F5F7] hover:border-[#D2D2D7] cursor-pointer whitespace-nowrap"
                             >
-                              <Wrench className="w-3 h-3 text-[#647181]" />
+                              <Wrench className="w-3 h-3 text-[#6E6E73]" />
                               <span>Schedule PM</span>
                             </button>
                           )}
@@ -340,23 +357,23 @@ export function EquipmentHealthModule() {
               title={`Scheduled PM Queue (${scheduledPms.length})`}
               description="Booked workshop maintenance tasks persisted locally."
             />
-            <div className="divide-y divide-[#EEF2F6]">
+            <div className="divide-y divide-[#F2F2F7]">
               {scheduledPms.map((pm) => (
                 <div key={pm.id} className="py-2.5 first:pt-0 last:pb-0 flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 text-[12.5px]">
-                      <span className="font-mono font-semibold text-[#17212B]">{pm.unitId}</span>
-                      <span className="text-[#8B96A3]">·</span>
-                      <span className="font-medium text-[#17212B] truncate">{pm.component}</span>
+                      <span className="font-mono font-semibold text-[#1D1D1F]">{pm.unitId}</span>
+                      <span className="text-[#86868B]">·</span>
+                      <span className="font-medium text-[#1D1D1F] truncate">{pm.component}</span>
                     </div>
-                    <div className="text-[11.5px] text-[#647181] mt-0.5">{pm.window}</div>
-                    <div className="text-[10.5px] font-mono text-[#8B96A3] mt-0.5">Booked {pm.scheduledAt}</div>
+                    <div className="text-[11.5px] text-[#6E6E73] mt-0.5">{pm.window}</div>
+                    <div className="text-[10.5px] font-mono text-[#86868B] mt-0.5">Booked {pm.scheduledAt}</div>
                   </div>
                   <button
                     type="button"
                     onClick={() => unscheduleUnitPm(pm.id)}
                     aria-label={`Cancel PM for ${pm.unitId} ${pm.component}`}
-                    className="p-1 rounded text-[#8B96A3] hover:text-[#B91C1C] hover:bg-[#FEF2F2] cursor-pointer"
+                    className="p-1 rounded text-[#86868B] hover:text-[#B91C1C] hover:bg-[#FEF2F2] cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -366,6 +383,107 @@ export function EquipmentHealthModule() {
           </Card>
         )}
       </div>
+
+      {/* Interactive 7-Day Maintenance Bay Gantt Calendar */}
+      <Card>
+        <SectionHeader
+          title="7-Day Maintenance Bay Gantt Calendar"
+          description={`Live bay scheduling synced with fleet availability (${snapshot.operationalAvailabilityPct.toFixed(1)}%), ${ahsProfile.label} (+${ahsProfile.availabilityBonusPct.toFixed(1)}% avail), ${scheduledPms.length} booked PMs, and ${heldUnitIds.length} held units.`}
+          action={
+            <div className="flex items-center gap-3 text-[11px] text-[#6E6E73]">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-[3px] bg-[#0071E3] inline-block" />
+                Scheduled (click to cancel)
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-[3px] border border-dashed border-[#D97706] bg-[#FEF3C7] inline-block" />
+                Recommended (click to book)
+              </span>
+            </div>
+          }
+        />
+        <div className="overflow-x-auto">
+          <div className="min-w-[680px]">
+            <div className="grid grid-cols-[150px_repeat(7,1fr)] border-b border-[#E5E5EA] pb-2 text-[11px] font-mono text-[#6E6E73]">
+              <div className="flex items-center gap-1.5 font-sans font-medium text-[#475569]">
+                <CalendarDays className="w-3.5 h-3.5 text-[#6E6E73]" />
+                Workshop Bay
+              </div>
+              {ganttDays.map((d) => (
+                <div key={d} className="text-center font-medium">
+                  {d}
+                </div>
+              ))}
+            </div>
+            <div className="divide-y divide-[#F2F2F7]">
+              {ganttBays.map((bayName) => {
+                const bayTasks = ganttTasks.filter((t) => t.bay === bayName);
+                return (
+                  <div
+                    key={bayName}
+                    className="grid grid-cols-[150px_1fr] items-center min-h-[60px] py-2"
+                  >
+                    <div className="pr-3">
+                      <div className="text-[12.5px] font-medium text-[#1D1D1F]">{bayName}</div>
+                      <div className="text-[10.5px] font-mono text-[#86868B]">
+                        {bayTasks.length} {bayTasks.length === 1 ? 'task' : 'tasks'}
+                      </div>
+                    </div>
+                    <div className="relative h-[54px] grid grid-cols-7 rounded-[6px] bg-[#FAFAFC] border border-[#F2F2F7] overflow-hidden">
+                      {ganttDays.map((d, idx) => (
+                        <div
+                          key={d}
+                          className={idx < 6 ? 'border-r border-[#F2F2F7]' : ''}
+                        />
+                      ))}
+                      {bayTasks.map((task, idx) => {
+                        const isScheduled = task.status === 'Scheduled';
+                        const leftPct = (task.startDay / 7) * 100;
+                        const widthPct = Math.max(100 / 7, (task.durationDays / 7) * 100);
+                        const handleClick = () => {
+                          if (isScheduled) {
+                            unscheduleUnitPm(task.id);
+                          } else {
+                            scheduleUnitPm(
+                              task.unitId,
+                              task.component,
+                              `Day ${task.startDay + 1} (${task.bay})`,
+                            );
+                          }
+                        };
+                        return (
+                          <button
+                            key={task.id}
+                            type="button"
+                            onClick={handleClick}
+                            title={`${task.unitId} ${task.component} (${task.status})`}
+                            style={{
+                              left: `calc(${leftPct}% + 3px)`,
+                              width: `calc(${widthPct}% - 6px)`,
+                              top: bayTasks.length > 1 && idx % 2 === 1 ? '28px' : '5px',
+                            }}
+                            className={`absolute h-[20px] px-1.5 rounded-[4px] flex items-center gap-1 text-[10.5px] font-mono truncate cursor-pointer transition-opacity hover:opacity-85 ${
+                              isScheduled
+                                ? 'bg-[#0071E3] text-white font-medium'
+                                : task.urgency === 'Critical'
+                                  ? 'border border-dashed border-[#DC2626] bg-[#FEE2E2] text-[#991B1B]'
+                                  : 'border border-dashed border-[#D97706] bg-[#FEF3C7] text-[#92400E]'
+                            }`}
+                          >
+                            <span className="truncate">
+                              {task.unitId} · {task.component}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </Card>
 
       <DataTable
         data={fleet}

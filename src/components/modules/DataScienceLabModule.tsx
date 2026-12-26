@@ -44,7 +44,8 @@ import {
   runMonteCarloThroughput,
   runMultipleLinearRegression,
 } from '../../simulation/algorithms';
-import { Card, KpiCard, PageHeader, SegmentedControl, StatusText } from '../ui/Primitives';
+import { computeMineToMillOptimization } from '../../simulation/operations';
+import { Card, KpiCard, PageHeader, SegmentedControl, SliderField, StatusText } from '../ui/Primitives';
 
 type LabCategory = 'all' | 'optimization' | 'ml' | 'stats' | 'physics' | 'reliability';
 
@@ -65,11 +66,11 @@ function LabChartCard({ id, index, title, subtitle, sourceFile, equation, childr
     <Card className={`flex flex-col ${className}`}>
       <div className="flex items-start justify-between gap-2 mb-3">
         <div className="min-w-0">
-          <div className="text-[10.5px] font-mono text-[#8B96A3]">
+          <div className="text-[10.5px] font-mono text-[#86868B]">
             #{String(index).padStart(2, '0')} · {id}
           </div>
-          <h3 className="text-[14px] font-semibold text-[#17212B] leading-snug">{title}</h3>
-          <p className="text-[11.5px] text-[#647181] mt-0.5">{subtitle}</p>
+          <h3 className="text-[14px] font-semibold text-[#1D1D1F] leading-snug">{title}</h3>
+          <p className="text-[11.5px] text-[#6E6E73] mt-0.5">{subtitle}</p>
         </div>
         <button
           type="button"
@@ -77,8 +78,8 @@ function LabChartCard({ id, index, title, subtitle, sourceFile, equation, childr
           aria-expanded={showLogic}
           className={`shrink-0 inline-flex items-center gap-1 px-2 h-6 rounded-[6px] border text-[10.5px] font-mono cursor-pointer transition-colors ${
             showLogic
-              ? 'bg-[#2563EB] border-[#2563EB] text-white'
-              : 'bg-[#F8FAFC] border-[#E4E9EF] text-[#647181] hover:text-[#17212B]'
+              ? 'bg-[#0071E3] border-[#0071E3] text-white'
+              : 'bg-[#FAFAFC] border-[#E5E5EA] text-[#6E6E73] hover:text-[#1D1D1F]'
           }`}
         >
           <Code2 className="w-3 h-3" />
@@ -86,9 +87,9 @@ function LabChartCard({ id, index, title, subtitle, sourceFile, equation, childr
         </button>
       </div>
       {showLogic && (
-        <div className="mb-3 px-3 py-2 rounded-[7px] bg-[#11161C] text-[#EDF2F7] font-mono text-[11px] space-y-1">
+        <div className="mb-3 px-3 py-2 rounded-[7px] bg-[#161618] text-[#EDF2F7] font-mono text-[11px] space-y-1">
           <div className="text-[#93C5FD]">source: {sourceFile}</div>
-          <div className="text-[#CBD5E1] break-words">{equation}</div>
+          <div className="text-[#D2D2D7] break-words">{equation}</div>
         </div>
       )}
       <div className="flex-1 min-h-[210px]">{children}</div>
@@ -98,7 +99,7 @@ function LabChartCard({ id, index, title, subtitle, sourceFile, equation, childr
 
 const TOOLTIP_STYLE = {
   backgroundColor: '#FFFFFF',
-  border: '1px solid #E4E9EF',
+  border: '1px solid #E5E5EA',
   borderRadius: '8px',
   fontSize: '12px',
   boxShadow: '0 4px 12px rgba(15,23,42,0.06)',
@@ -106,7 +107,7 @@ const TOOLTIP_STYLE = {
 
 function heatColor(val: number): string {
   // Diverging blue/slate/amber scale for correlation [-1..1]
-  if (val >= 0.75) return '#1D4ED8';
+  if (val >= 0.75) return '#0066CC';
   if (val >= 0.45) return '#3B82F6';
   if (val >= 0.15) return '#BFDBFE';
   if (val > -0.15) return '#F1F5F9';
@@ -128,6 +129,8 @@ export function DataScienceLabModule() {
 
   const [category, setCategory] = useState<LabCategory>('all');
   const [selectedRouteId, setSelectedRouteId] = useState<string>(routes[0]?.id ?? 'RT-01');
+  const [powderFactor, setPowderFactor] = useState(0.58);
+  const [rockFactorA, setRockFactorA] = useState(8.0);
 
   const rimpull = useMemo(
     () => computeRimpullCurve(haulageParams.truckCapacityTonnes, haulageParams.roadRollingResistancePct),
@@ -155,6 +158,10 @@ export function DataScienceLabModule() {
   const haulProfile = useMemo(
     () => computeHaulProfile(activeRoute, config.benchCount),
     [activeRoute, config.benchCount],
+  );
+  const m2m = useMemo(
+    () => computeMineToMillOptimization({ powderFactorKgT: powderFactor, rockFactorA }),
+    [powderFactor, rockFactorA],
   );
 
   const show = (cat: LabCategory) => category === 'all' || category === cat;
@@ -254,13 +261,13 @@ export function DataScienceLabModule() {
             <div className="h-[256px]">
               <ResponsiveContainer width="100%" height="100%">
                 <RadarChart data={radarData} cx="50%" cy="44%" outerRadius="66%">
-                  <PolarGrid stroke="#E4E9EF" />
-                  <PolarAngleAxis dataKey="metric" tick={{ fill: '#647181', fontSize: 11 }} />
+                  <PolarGrid stroke="#E5E5EA" />
+                  <PolarAngleAxis dataKey="metric" tick={{ fill: '#6E6E73', fontSize: 11 }} />
                   <Tooltip contentStyle={TOOLTIP_STYLE} />
                   <Legend verticalAlign="bottom" height={28} wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }} />
                   <Radar name="Greedy Nearest" dataKey="greedy" stroke="#94A3B8" fill="#94A3B8" fillOpacity={0.12} />
                   <Radar name="Min Truck Wait" dataKey="mtw" stroke="#D97706" fill="#D97706" fillOpacity={0.14} />
-                  <Radar name="Dynamic MF (Opt)" dataKey="dynamic_mf" stroke="#2563EB" fill="#2563EB" fillOpacity={0.22} />
+                  <Radar name="Dynamic MF (Opt)" dataKey="dynamic_mf" stroke="#0071E3" fill="#0071E3" fillOpacity={0.22} />
                 </RadarChart>
               </ResponsiveContainer>
             </div>
@@ -280,13 +287,13 @@ export function DataScienceLabModule() {
             <div className="h-[240px]">
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart data={dispatchBench} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-                  <CartesianGrid stroke="#EEF2F6" vertical={false} />
-                  <XAxis dataKey="label" tick={{ fill: '#647181', fontSize: 10.5 }} axisLine={{ stroke: '#E4E9EF' }} tickLine={false} />
-                  <YAxis yAxisId="left" tick={{ fill: '#647181', fontSize: 11 }} axisLine={false} tickLine={false} />
-                  <YAxis yAxisId="right" orientation="right" domain={['auto', 'auto']} tick={{ fill: '#647181', fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <CartesianGrid stroke="#F2F2F7" vertical={false} />
+                  <XAxis dataKey="label" tick={{ fill: '#6E6E73', fontSize: 10.5 }} axisLine={{ stroke: '#E5E5EA' }} tickLine={false} />
+                  <YAxis yAxisId="left" tick={{ fill: '#6E6E73', fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <YAxis yAxisId="right" orientation="right" domain={['auto', 'auto']} tick={{ fill: '#6E6E73', fontSize: 11 }} axisLine={false} tickLine={false} />
                   <Tooltip contentStyle={TOOLTIP_STYLE} />
                   <Legend wrapperStyle={{ fontSize: '11px' }} />
-                  <Bar yAxisId="left" dataKey="tph" name="Throughput (t/h)" fill="#2563EB" radius={[3, 3, 0, 0]} maxBarSize={36} />
+                  <Bar yAxisId="left" dataKey="tph" name="Throughput (t/h)" fill="#0071E3" radius={[3, 3, 0, 0]} maxBarSize={36} />
                   <Line yAxisId="right" type="monotone" dataKey="costPerTonne" name="Cost ($/t)" stroke="#D97706" strokeWidth={2} dot={{ r: 3 }} />
                 </ComposedChart>
               </ResponsiveContainer>
@@ -359,9 +366,9 @@ export function DataScienceLabModule() {
             <div className="h-[235px]">
               <ResponsiveContainer width="100%" height="100%">
                 <ScatterChart margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
-                  <CartesianGrid stroke="#EEF2F6" />
-                  <XAxis type="number" dataKey="cycleMin" name="Cycle (min)" tick={{ fill: '#647181', fontSize: 11 }} />
-                  <YAxis type="number" dataKey="waitMin" name="Wait (min)" tick={{ fill: '#647181', fontSize: 11 }} />
+                  <CartesianGrid stroke="#F2F2F7" />
+                  <XAxis type="number" dataKey="cycleMin" name="Cycle (min)" tick={{ fill: '#6E6E73', fontSize: 11 }} />
+                  <YAxis type="number" dataKey="waitMin" name="Wait (min)" tick={{ fill: '#6E6E73', fontSize: 11 }} />
                   <ZAxis range={[42, 42]} />
                   <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ strokeDasharray: '3 3' }} />
                   <Legend wrapperStyle={{ fontSize: '11px' }} />
@@ -392,17 +399,17 @@ export function DataScienceLabModule() {
             <div className="h-[235px]">
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart data={kmeans.centroids} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-                  <CartesianGrid stroke="#EEF2F6" vertical={false} />
-                  <XAxis dataKey="regime" tick={{ fill: '#647181', fontSize: 11 }} axisLine={{ stroke: '#E4E9EF' }} tickLine={false} />
-                  <YAxis yAxisId="left" tick={{ fill: '#647181', fontSize: 11 }} axisLine={false} tickLine={false} />
-                  <YAxis yAxisId="right" orientation="right" tick={{ fill: '#647181', fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <CartesianGrid stroke="#F2F2F7" vertical={false} />
+                  <XAxis dataKey="regime" tick={{ fill: '#6E6E73', fontSize: 11 }} axisLine={{ stroke: '#E5E5EA' }} tickLine={false} />
+                  <YAxis yAxisId="left" tick={{ fill: '#6E6E73', fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <YAxis yAxisId="right" orientation="right" tick={{ fill: '#6E6E73', fontSize: 11 }} axisLine={false} tickLine={false} />
                   <Tooltip contentStyle={TOOLTIP_STYLE} />
                   <Bar yAxisId="left" dataKey="count" name="Cycle Count" radius={[4, 4, 0, 0]} maxBarSize={42}>
                     {kmeans.centroids.map((c) => (
                       <Cell key={c.cluster} fill={c.color} />
                     ))}
                   </Bar>
-                  <Line yAxisId="right" type="monotone" dataKey="cycleMin" name="Centroid Cycle (m)" stroke="#17212B" strokeWidth={2} />
+                  <Line yAxisId="right" type="monotone" dataKey="cycleMin" name="Centroid Cycle (m)" stroke="#1D1D1F" strokeWidth={2} />
                 </ComposedChart>
               </ResponsiveContainer>
             </div>
@@ -422,12 +429,12 @@ export function DataScienceLabModule() {
             <div className="h-[235px]">
               <ResponsiveContainer width="100%" height="100%">
                 <ScatterChart margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
-                  <CartesianGrid stroke="#EEF2F6" />
-                  <XAxis type="number" dataKey="actual" name="Actual (min)" domain={['auto', 'auto']} tick={{ fill: '#647181', fontSize: 11 }} />
-                  <YAxis type="number" dataKey="predicted" name="Predicted (min)" domain={['auto', 'auto']} tick={{ fill: '#647181', fontSize: 11 }} />
+                  <CartesianGrid stroke="#F2F2F7" />
+                  <XAxis type="number" dataKey="actual" name="Actual (min)" domain={['auto', 'auto']} tick={{ fill: '#6E6E73', fontSize: 11 }} />
+                  <YAxis type="number" dataKey="predicted" name="Predicted (min)" domain={['auto', 'auto']} tick={{ fill: '#6E6E73', fontSize: 11 }} />
                   <ZAxis range={[36, 36]} />
                   <Tooltip contentStyle={TOOLTIP_STYLE} />
-                  <Scatter name="Cycle samples" data={regression.points} fill="#2563EB" />
+                  <Scatter name="Cycle samples" data={regression.points} fill="#0071E3" />
                 </ScatterChart>
               </ResponsiveContainer>
             </div>
@@ -447,11 +454,11 @@ export function DataScienceLabModule() {
             <div className="h-[235px]">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={regression.points.slice(0, 32)} margin={{ top: 8, right: 8, left: -14, bottom: 0 }}>
-                  <CartesianGrid stroke="#EEF2F6" vertical={false} />
-                  <XAxis dataKey="index" tick={{ fill: '#647181', fontSize: 10 }} axisLine={{ stroke: '#E4E9EF' }} tickLine={false} />
-                  <YAxis tick={{ fill: '#647181', fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <CartesianGrid stroke="#F2F2F7" vertical={false} />
+                  <XAxis dataKey="index" tick={{ fill: '#6E6E73', fontSize: 10 }} axisLine={{ stroke: '#E5E5EA' }} tickLine={false} />
+                  <YAxis tick={{ fill: '#6E6E73', fontSize: 11 }} axisLine={false} tickLine={false} />
                   <Tooltip contentStyle={TOOLTIP_STYLE} />
-                  <ReferenceLine y={0} stroke="#17212B" strokeWidth={1.2} />
+                  <ReferenceLine y={0} stroke="#1D1D1F" strokeWidth={1.2} />
                   <Bar dataKey="residual" name="Residual (min)" maxBarSize={14}>
                     {regression.points.slice(0, 32).map((p) => (
                       <Cell key={p.id} fill={Math.abs(p.residual) > 2.0 ? '#DC2626' : '#3B82F6'} />
@@ -476,12 +483,12 @@ export function DataScienceLabModule() {
             <div className="h-[235px]">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={regression.coefficients} layout="vertical" margin={{ top: 8, right: 16, left: 10, bottom: 0 }}>
-                  <CartesianGrid stroke="#EEF2F6" horizontal={false} />
-                  <XAxis type="number" tick={{ fill: '#647181', fontSize: 11 }} axisLine={false} tickLine={false} />
-                  <YAxis type="category" dataKey="feature" width={120} tick={{ fill: '#647181', fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <CartesianGrid stroke="#F2F2F7" horizontal={false} />
+                  <XAxis type="number" tick={{ fill: '#6E6E73', fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <YAxis type="category" dataKey="feature" width={120} tick={{ fill: '#6E6E73', fontSize: 11 }} axisLine={false} tickLine={false} />
                   <Tooltip contentStyle={TOOLTIP_STYLE} />
                   <ReferenceLine x={0} stroke="#94A3B8" />
-                  <Bar dataKey="beta" name="Slope β" fill="#17212B" radius={[0, 3, 3, 0]} barSize={20} />
+                  <Bar dataKey="beta" name="Slope β" fill="#1D1D1F" radius={[0, 3, 3, 0]} barSize={20} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -501,9 +508,9 @@ export function DataScienceLabModule() {
             <div className="h-[235px]">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={anomalies.slice(0, 10)} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-                  <CartesianGrid stroke="#EEF2F6" vertical={false} />
-                  <XAxis dataKey="unitId" tick={{ fill: '#647181', fontSize: 10.5 }} axisLine={{ stroke: '#E4E9EF' }} tickLine={false} />
-                  <YAxis domain={[0, 100]} tick={{ fill: '#647181', fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <CartesianGrid stroke="#F2F2F7" vertical={false} />
+                  <XAxis dataKey="unitId" tick={{ fill: '#6E6E73', fontSize: 10.5 }} axisLine={{ stroke: '#E5E5EA' }} tickLine={false} />
+                  <YAxis domain={[0, 100]} tick={{ fill: '#6E6E73', fontSize: 11 }} axisLine={false} tickLine={false} />
                   <Tooltip contentStyle={TOOLTIP_STYLE} />
                   <ReferenceLine y={52} stroke="#DC2626" strokeDasharray="3 3" />
                   <Bar dataKey="anomalyScore" name="Anomaly Score" radius={[3, 3, 0, 0]} maxBarSize={26}>
@@ -530,14 +537,14 @@ export function DataScienceLabModule() {
             <div className="h-[235px]">
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart data={mc.bins} margin={{ top: 8, right: 8, left: -14, bottom: 0 }}>
-                  <CartesianGrid stroke="#EEF2F6" vertical={false} />
-                  <XAxis dataKey="label" tick={{ fill: '#647181', fontSize: 10 }} axisLine={{ stroke: '#E4E9EF' }} tickLine={false} />
-                  <YAxis yAxisId="left" tick={{ fill: '#647181', fontSize: 11 }} axisLine={false} tickLine={false} />
-                  <YAxis yAxisId="right" orientation="right" domain={[0, 100]} tick={{ fill: '#647181', fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <CartesianGrid stroke="#F2F2F7" vertical={false} />
+                  <XAxis dataKey="label" tick={{ fill: '#6E6E73', fontSize: 10 }} axisLine={{ stroke: '#E5E5EA' }} tickLine={false} />
+                  <YAxis yAxisId="left" tick={{ fill: '#6E6E73', fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <YAxis yAxisId="right" orientation="right" domain={[0, 100]} tick={{ fill: '#6E6E73', fontSize: 11 }} axisLine={false} tickLine={false} />
                   <Tooltip contentStyle={TOOLTIP_STYLE} />
                   <Legend wrapperStyle={{ fontSize: '11px' }} />
-                  <Bar yAxisId="left" dataKey="count" name="Trial Frequency" fill="#2563EB" radius={[3, 3, 0, 0]} />
-                  <Line yAxisId="right" type="monotone" dataKey="cdfPct" name="CDF (%)" stroke="#17212B" strokeWidth={2} dot={false} />
+                  <Bar yAxisId="left" dataKey="count" name="Trial Frequency" fill="#0071E3" radius={[3, 3, 0, 0]} />
+                  <Line yAxisId="right" type="monotone" dataKey="cdfPct" name="CDF (%)" stroke="#1D1D1F" strokeWidth={2} dot={false} />
                 </ComposedChart>
               </ResponsiveContainer>
             </div>
@@ -557,14 +564,14 @@ export function DataScienceLabModule() {
             <div className="h-[235px]">
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart data={spc} margin={{ top: 8, right: 8, left: -10, bottom: 0 }}>
-                  <CartesianGrid stroke="#EEF2F6" vertical={false} />
-                  <XAxis dataKey="hour" tick={{ fill: '#647181', fontSize: 10 }} axisLine={{ stroke: '#E4E9EF' }} tickLine={false} />
-                  <YAxis tick={{ fill: '#647181', fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <CartesianGrid stroke="#F2F2F7" vertical={false} />
+                  <XAxis dataKey="hour" tick={{ fill: '#6E6E73', fontSize: 10 }} axisLine={{ stroke: '#E5E5EA' }} tickLine={false} />
+                  <YAxis tick={{ fill: '#6E6E73', fontSize: 11 }} axisLine={false} tickLine={false} />
                   <Tooltip contentStyle={TOOLTIP_STYLE} />
                   <Line type="monotone" dataKey="ucl" name="UCL" stroke="#DC2626" strokeDasharray="4 4" dot={false} />
                   <Line type="monotone" dataKey="mean" name="Mean" stroke="#64748B" strokeDasharray="2 2" dot={false} />
                   <Line type="monotone" dataKey="lcl" name="LCL" stroke="#DC2626" strokeDasharray="4 4" dot={false} />
-                  <Line type="monotone" dataKey="value" name="Actual (t)" stroke="#2563EB" strokeWidth={2} dot={{ r: 2.5 }} />
+                  <Line type="monotone" dataKey="value" name="Actual (t)" stroke="#0071E3" strokeWidth={2} dot={{ r: 2.5 }} />
                 </ComposedChart>
               </ResponsiveContainer>
             </div>
@@ -584,14 +591,14 @@ export function DataScienceLabModule() {
             <div className="h-[235px]">
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart data={pareto} margin={{ top: 8, right: 8, left: -12, bottom: 20 }}>
-                  <CartesianGrid stroke="#EEF2F6" vertical={false} />
-                  <XAxis dataKey="cause" tick={{ fill: '#647181', fontSize: 9.5 }} angle={-18} textAnchor="end" interval={0} height={46} />
-                  <YAxis yAxisId="left" tick={{ fill: '#647181', fontSize: 11 }} axisLine={false} tickLine={false} />
-                  <YAxis yAxisId="right" orientation="right" domain={[0, 100]} tick={{ fill: '#647181', fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <CartesianGrid stroke="#F2F2F7" vertical={false} />
+                  <XAxis dataKey="cause" tick={{ fill: '#6E6E73', fontSize: 9.5 }} angle={-18} textAnchor="end" interval={0} height={46} />
+                  <YAxis yAxisId="left" tick={{ fill: '#6E6E73', fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <YAxis yAxisId="right" orientation="right" domain={[0, 100]} tick={{ fill: '#6E6E73', fontSize: 11 }} axisLine={false} tickLine={false} />
                   <Tooltip contentStyle={TOOLTIP_STYLE} />
                   <ReferenceLine yAxisId="right" y={80} stroke="#D97706" strokeDasharray="3 3" />
-                  <Bar yAxisId="left" dataKey="lostHours" name="Lost Hours" fill="#2563EB" radius={[3, 3, 0, 0]} maxBarSize={28} />
-                  <Line yAxisId="right" type="monotone" dataKey="cumPct" name="Cum %" stroke="#17212B" strokeWidth={2} dot={{ r: 2.5 }} />
+                  <Bar yAxisId="left" dataKey="lostHours" name="Lost Hours" fill="#0071E3" radius={[3, 3, 0, 0]} maxBarSize={28} />
+                  <Line yAxisId="right" type="monotone" dataKey="cumPct" name="Cum %" stroke="#1D1D1F" strokeWidth={2} dot={{ r: 2.5 }} />
                 </ComposedChart>
               </ResponsiveContainer>
             </div>
@@ -611,9 +618,9 @@ export function DataScienceLabModule() {
             <div className="h-[235px]">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={oee} margin={{ top: 8, right: 8, left: -14, bottom: 0 }}>
-                  <CartesianGrid stroke="#EEF2F6" vertical={false} />
-                  <XAxis dataKey="stage" tick={{ fill: '#647181', fontSize: 10.5 }} axisLine={{ stroke: '#E4E9EF' }} tickLine={false} />
-                  <YAxis tick={{ fill: '#647181', fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <CartesianGrid stroke="#F2F2F7" vertical={false} />
+                  <XAxis dataKey="stage" tick={{ fill: '#6E6E73', fontSize: 10.5 }} axisLine={{ stroke: '#E5E5EA' }} tickLine={false} />
+                  <YAxis tick={{ fill: '#6E6E73', fontSize: 11 }} axisLine={false} tickLine={false} />
                   <Tooltip contentStyle={TOOLTIP_STYLE} />
                   <Bar dataKey="base" stackId="wf" fill="transparent" isAnimationActive={false} />
                   <Bar dataKey="hours" stackId="wf" name="Hours" radius={[3, 3, 0, 0]} maxBarSize={36}>
@@ -643,8 +650,8 @@ export function DataScienceLabModule() {
                   const y = 185 - frac * 160;
                   return (
                     <g key={frac}>
-                      <line x1={40} x2={486} y1={y} y2={y} stroke="#EEF2F6" />
-                      <text x={32} y={y + 3} textAnchor="end" fill="#8B96A3" fontSize="9.5" fontFamily="Geist Mono, monospace">
+                      <line x1={40} x2={486} y1={y} y2={y} stroke="#F2F2F7" />
+                      <text x={32} y={y + 3} textAnchor="end" fill="#86868B" fontSize="9.5" fontFamily="Geist Mono, monospace">
                         {(frac * maxBox).toFixed(1)}
                       </text>
                     </g>
@@ -655,22 +662,22 @@ export function DataScienceLabModule() {
                   const yOf = (v: number) => 185 - (v / maxBox) * 160;
                   return (
                     <g key={b.phase}>
-                      <line x1={cx} x2={cx} y1={yOf(b.min)} y2={yOf(b.max)} stroke="#647181" strokeWidth={1.5} />
-                      <line x1={cx - 8} x2={cx + 8} y1={yOf(b.min)} y2={yOf(b.min)} stroke="#647181" strokeWidth={1.5} />
-                      <line x1={cx - 8} x2={cx + 8} y1={yOf(b.max)} y2={yOf(b.max)} stroke="#647181" strokeWidth={1.5} />
+                      <line x1={cx} x2={cx} y1={yOf(b.min)} y2={yOf(b.max)} stroke="#6E6E73" strokeWidth={1.5} />
+                      <line x1={cx - 8} x2={cx + 8} y1={yOf(b.min)} y2={yOf(b.min)} stroke="#6E6E73" strokeWidth={1.5} />
+                      <line x1={cx - 8} x2={cx + 8} y1={yOf(b.max)} y2={yOf(b.max)} stroke="#6E6E73" strokeWidth={1.5} />
                       <rect
                         x={cx - 16}
                         y={yOf(b.q3)}
                         width={32}
                         height={Math.max(4, yOf(b.q1) - yOf(b.q3))}
                         rx={3}
-                        fill="#2563EB"
+                        fill="#0071E3"
                         fillOpacity={0.22}
-                        stroke="#2563EB"
+                        stroke="#0071E3"
                         strokeWidth={1.5}
                       />
-                      <line x1={cx - 16} x2={cx + 16} y1={yOf(b.median)} y2={yOf(b.median)} stroke="#17212B" strokeWidth={2} />
-                      <text x={cx} y={205} textAnchor="middle" fill="#647181" fontSize="10">
+                      <line x1={cx - 16} x2={cx + 16} y1={yOf(b.median)} y2={yOf(b.median)} stroke="#1D1D1F" strokeWidth={2} />
+                      <text x={cx} y={205} textAnchor="middle" fill="#6E6E73" fontSize="10">
                         {b.phase}
                       </text>
                     </g>
@@ -697,21 +704,21 @@ export function DataScienceLabModule() {
                   <tr>
                     <th className="p-1" />
                     {corr.labels.map((l) => (
-                      <th key={l} className="p-1 text-[#647181] font-medium">{l}</th>
+                      <th key={l} className="p-1 text-[#6E6E73] font-medium">{l}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
                   {corr.matrix.map((row, r) => (
                     <tr key={corr.labels[r]}>
-                      <td className="pr-1.5 py-0.5 text-[#647181] font-medium">{corr.labels[r]}</td>
+                      <td className="pr-1.5 py-0.5 text-[#6E6E73] font-medium">{corr.labels[r]}</td>
                       {row.map((val, c) => (
                         <td
                           key={c}
                           className="text-center p-1 border border-white/60 rounded-[2px]"
                           style={{
                             backgroundColor: heatColor(val),
-                            color: val >= 0.45 || val <= -0.45 ? '#FFFFFF' : '#17212B',
+                            color: val >= 0.45 || val <= -0.45 ? '#FFFFFF' : '#1D1D1F',
                           }}
                         >
                           {val.toFixed(1)}
@@ -738,12 +745,12 @@ export function DataScienceLabModule() {
             <div className="h-[235px]">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={rimpull} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
-                  <CartesianGrid stroke="#EEF2F6" vertical={false} />
-                  <XAxis dataKey="effectiveGradePct" tick={{ fill: '#647181', fontSize: 11 }} tickFormatter={(v) => `${v}%`} />
-                  <YAxis tick={{ fill: '#647181', fontSize: 11 }} unit=" km/h" width={54} />
+                  <CartesianGrid stroke="#F2F2F7" vertical={false} />
+                  <XAxis dataKey="effectiveGradePct" tick={{ fill: '#6E6E73', fontSize: 11 }} tickFormatter={(v) => `${v}%`} />
+                  <YAxis tick={{ fill: '#6E6E73', fontSize: 11 }} unit=" km/h" width={54} />
                   <Tooltip contentStyle={TOOLTIP_STYLE} />
                   <Legend wrapperStyle={{ fontSize: '11px' }} />
-                  <Line type="monotone" dataKey="maxSpeedLoadedKmh" name="Loaded Max Speed" stroke="#2563EB" strokeWidth={2.2} dot={{ r: 3 }} />
+                  <Line type="monotone" dataKey="maxSpeedLoadedKmh" name="Loaded Max Speed" stroke="#0071E3" strokeWidth={2.2} dot={{ r: 3 }} />
                   <Line type="monotone" dataKey="maxSpeedEmptyKmh" name="Empty Max Speed" stroke="#15803D" strokeWidth={2} strokeDasharray="4 3" dot={{ r: 2.5 }} />
                 </LineChart>
               </ResponsiveContainer>
@@ -764,13 +771,13 @@ export function DataScienceLabModule() {
             <div className="h-[235px]">
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart data={rimpull} margin={{ top: 8, right: 8, left: -10, bottom: 0 }}>
-                  <CartesianGrid stroke="#EEF2F6" vertical={false} />
-                  <XAxis dataKey="effectiveGradePct" tick={{ fill: '#647181', fontSize: 11 }} tickFormatter={(v) => `${v}%`} />
-                  <YAxis yAxisId="left" tick={{ fill: '#647181', fontSize: 11 }} axisLine={false} tickLine={false} />
-                  <YAxis yAxisId="right" orientation="right" tick={{ fill: '#647181', fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <CartesianGrid stroke="#F2F2F7" vertical={false} />
+                  <XAxis dataKey="effectiveGradePct" tick={{ fill: '#6E6E73', fontSize: 11 }} tickFormatter={(v) => `${v}%`} />
+                  <YAxis yAxisId="left" tick={{ fill: '#6E6E73', fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <YAxis yAxisId="right" orientation="right" tick={{ fill: '#6E6E73', fontSize: 11 }} axisLine={false} tickLine={false} />
                   <Tooltip contentStyle={TOOLTIP_STYLE} />
                   <Legend wrapperStyle={{ fontSize: '11px' }} />
-                  <Bar yAxisId="left" dataKey="rimpullKn" name="Rimpull (kN)" fill="#17212B" radius={[3, 3, 0, 0]} maxBarSize={26} />
+                  <Bar yAxisId="left" dataKey="rimpullKn" name="Rimpull (kN)" fill="#1D1D1F" radius={[3, 3, 0, 0]} maxBarSize={26} />
                   <Line yAxisId="right" type="monotone" dataKey="fuelBurnLph" name="Fuel (L/h)" stroke="#D97706" strokeWidth={2} />
                 </ComposedChart>
               </ResponsiveContainer>
@@ -797,25 +804,25 @@ export function DataScienceLabModule() {
                   onClick={() => setSelectedRouteId(rt.id)}
                   className={`px-2.5 h-7 rounded-[6px] font-mono text-[11px] border cursor-pointer ${
                     selectedRouteId === rt.id
-                      ? 'bg-[#2563EB] border-[#2563EB] text-white'
-                      : 'bg-[#F8FAFC] border-[#E4E9EF] text-[#647181]'
+                      ? 'bg-[#0071E3] border-[#0071E3] text-white'
+                      : 'bg-[#FAFAFC] border-[#E5E5EA] text-[#6E6E73]'
                   }`}
                 >
                   {rt.id}
                 </button>
               ))}
-              <span className="text-[11.5px] text-[#647181] ml-1 truncate">{activeRoute.name}</span>
+              <span className="text-[11.5px] text-[#6E6E73] ml-1 truncate">{activeRoute.name}</span>
             </div>
             <div className="h-[220px]">
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart data={haulProfile} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-                  <CartesianGrid stroke="#EEF2F6" vertical={false} />
-                  <XAxis dataKey="distKm" tick={{ fill: '#647181', fontSize: 11 }} tickFormatter={(v) => `${v} km`} />
-                  <YAxis yAxisId="left" tick={{ fill: '#647181', fontSize: 11 }} unit="m" />
-                  <YAxis yAxisId="right" orientation="right" tick={{ fill: '#647181', fontSize: 11 }} unit="%" />
+                  <CartesianGrid stroke="#F2F2F7" vertical={false} />
+                  <XAxis dataKey="distKm" tick={{ fill: '#6E6E73', fontSize: 11 }} tickFormatter={(v) => `${v} km`} />
+                  <YAxis yAxisId="left" tick={{ fill: '#6E6E73', fontSize: 11 }} unit="m" />
+                  <YAxis yAxisId="right" orientation="right" tick={{ fill: '#6E6E73', fontSize: 11 }} unit="%" />
                   <Tooltip contentStyle={TOOLTIP_STYLE} />
                   <Legend wrapperStyle={{ fontSize: '11px' }} />
-                  <Area yAxisId="left" type="monotone" dataKey="elevationM" name="Elevation (m)" stroke="#2563EB" fill="#2563EB" fillOpacity={0.14} strokeWidth={2} />
+                  <Area yAxisId="left" type="monotone" dataKey="elevationM" name="Elevation (m)" stroke="#0071E3" fill="#0071E3" fillOpacity={0.14} strokeWidth={2} />
                   <Bar yAxisId="right" dataKey="gradePct" name="Local Grade (%)" fill="#D97706" fillOpacity={0.65} maxBarSize={14} />
                 </ComposedChart>
               </ResponsiveContainer>
@@ -836,14 +843,14 @@ export function DataScienceLabModule() {
             <div className="h-[235px]">
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart data={erlang} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-                  <CartesianGrid stroke="#EEF2F6" vertical={false} />
-                  <XAxis dataKey="trucksPerShovel" tick={{ fill: '#647181', fontSize: 11 }} label={{ value: 'Trucks / shovel', position: 'insideBottom', offset: -2, fontSize: 10 }} />
-                  <YAxis yAxisId="left" tick={{ fill: '#647181', fontSize: 11 }} unit="m" />
-                  <YAxis yAxisId="right" orientation="right" tick={{ fill: '#647181', fontSize: 11 }} unit="%" />
+                  <CartesianGrid stroke="#F2F2F7" vertical={false} />
+                  <XAxis dataKey="trucksPerShovel" tick={{ fill: '#6E6E73', fontSize: 11 }} label={{ value: 'Trucks / shovel', position: 'insideBottom', offset: -2, fontSize: 10 }} />
+                  <YAxis yAxisId="left" tick={{ fill: '#6E6E73', fontSize: 11 }} unit="m" />
+                  <YAxis yAxisId="right" orientation="right" tick={{ fill: '#6E6E73', fontSize: 11 }} unit="%" />
                   <Tooltip contentStyle={TOOLTIP_STYLE} />
                   <Legend wrapperStyle={{ fontSize: '11px' }} />
                   <Bar yAxisId="left" dataKey="expectedWaitMin" name="Expected Wait (min)" fill="#D97706" radius={[3, 3, 0, 0]} maxBarSize={24} />
-                  <Line yAxisId="right" type="monotone" dataKey="probWaitPct" name="Prob. Waiting (%)" stroke="#2563EB" strokeWidth={2} />
+                  <Line yAxisId="right" type="monotone" dataKey="probWaitPct" name="Prob. Waiting (%)" stroke="#0071E3" strokeWidth={2} />
                 </ComposedChart>
               </ResponsiveContainer>
             </div>
@@ -863,15 +870,15 @@ export function DataScienceLabModule() {
             <div className="h-[235px]">
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart data={erlang} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-                  <CartesianGrid stroke="#EEF2F6" vertical={false} />
-                  <XAxis dataKey="matchFactor" tick={{ fill: '#647181', fontSize: 11 }} />
-                  <YAxis yAxisId="left" tick={{ fill: '#647181', fontSize: 11 }} />
-                  <YAxis yAxisId="right" orientation="right" domain={[0, 100]} tick={{ fill: '#647181', fontSize: 11 }} />
+                  <CartesianGrid stroke="#F2F2F7" vertical={false} />
+                  <XAxis dataKey="matchFactor" tick={{ fill: '#6E6E73', fontSize: 11 }} />
+                  <YAxis yAxisId="left" tick={{ fill: '#6E6E73', fontSize: 11 }} />
+                  <YAxis yAxisId="right" orientation="right" domain={[0, 100]} tick={{ fill: '#6E6E73', fontSize: 11 }} />
                   <Tooltip contentStyle={TOOLTIP_STYLE} />
                   <Legend wrapperStyle={{ fontSize: '11px' }} />
                   <ReferenceLine x={1.0} yAxisId="left" stroke="#15803D" strokeDasharray="3 3" />
-                  <Area yAxisId="left" type="monotone" dataKey="expectedTph" name="Shovel TPH" stroke="#2563EB" fill="#2563EB" fillOpacity={0.14} strokeWidth={2} />
-                  <Line yAxisId="right" type="monotone" dataKey="utilizationPct" name="Server Util (%)" stroke="#17212B" strokeWidth={2} />
+                  <Area yAxisId="left" type="monotone" dataKey="expectedTph" name="Shovel TPH" stroke="#0071E3" fill="#0071E3" fillOpacity={0.14} strokeWidth={2} />
+                  <Line yAxisId="right" type="monotone" dataKey="utilizationPct" name="Server Util (%)" stroke="#1D1D1F" strokeWidth={2} />
                 </ComposedChart>
               </ResponsiveContainer>
             </div>
@@ -891,10 +898,10 @@ export function DataScienceLabModule() {
             <div className="h-[235px]">
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart data={weibull} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-                  <CartesianGrid stroke="#EEF2F6" vertical={false} />
-                  <XAxis dataKey="engineHours" tick={{ fill: '#647181', fontSize: 10 }} tickFormatter={(v) => `${v / 1000}k`} />
-                  <YAxis yAxisId="left" domain={[0, 100]} tick={{ fill: '#647181', fontSize: 11 }} unit="%" />
-                  <YAxis yAxisId="right" orientation="right" tick={{ fill: '#647181', fontSize: 11 }} />
+                  <CartesianGrid stroke="#F2F2F7" vertical={false} />
+                  <XAxis dataKey="engineHours" tick={{ fill: '#6E6E73', fontSize: 10 }} tickFormatter={(v) => `${v / 1000}k`} />
+                  <YAxis yAxisId="left" domain={[0, 100]} tick={{ fill: '#6E6E73', fontSize: 11 }} unit="%" />
+                  <YAxis yAxisId="right" orientation="right" tick={{ fill: '#6E6E73', fontSize: 11 }} />
                   <Tooltip contentStyle={TOOLTIP_STYLE} />
                   <Legend wrapperStyle={{ fontSize: '11px' }} />
                   <Line yAxisId="left" type="monotone" dataKey="reliabilityPct" name="Survival R(t) %" stroke="#15803D" strokeWidth={2.2} dot={false} />
@@ -918,9 +925,9 @@ export function DataScienceLabModule() {
             <div className="h-[235px]">
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={weibull} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-                  <CartesianGrid stroke="#EEF2F6" vertical={false} />
-                  <XAxis dataKey="engineHours" tick={{ fill: '#647181', fontSize: 10 }} tickFormatter={(v) => `${v / 1000}k`} />
-                  <YAxis tick={{ fill: '#647181', fontSize: 11 }} />
+                  <CartesianGrid stroke="#F2F2F7" vertical={false} />
+                  <XAxis dataKey="engineHours" tick={{ fill: '#6E6E73', fontSize: 10 }} tickFormatter={(v) => `${v / 1000}k`} />
+                  <YAxis tick={{ fill: '#6E6E73', fontSize: 11 }} />
                   <Tooltip contentStyle={TOOLTIP_STYLE} />
                   <Area type="monotone" dataKey="failureDensityPct" name="Failure Density f(t)" stroke="#D97706" fill="#D97706" fillOpacity={0.18} strokeWidth={2} />
                 </AreaChart>
@@ -943,23 +950,23 @@ export function DataScienceLabModule() {
               <table className="w-full border-collapse text-[10px] font-mono">
                 <thead>
                   <tr>
-                    <th className="p-1 text-left text-[#8B96A3]">From \ To</th>
+                    <th className="p-1 text-left text-[#86868B]">From \ To</th>
                     {markov.states.map((s) => (
-                      <th key={s} className="p-1 text-[#647181] font-medium">{s.split(' ')[0]}</th>
+                      <th key={s} className="p-1 text-[#6E6E73] font-medium">{s.split(' ')[0]}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
                   {markov.matrix.map((row, r) => (
                     <tr key={markov.states[r]}>
-                      <td className="pr-1.5 py-1.5 text-[#17212B] font-medium whitespace-nowrap">{markov.states[r]}</td>
+                      <td className="pr-1.5 py-1.5 text-[#1D1D1F] font-medium whitespace-nowrap">{markov.states[r]}</td>
                       {row.map((prob, c) => (
                         <td
                           key={c}
                           className="text-center p-1 border border-white/60"
                           style={{
-                            backgroundColor: prob === 0 ? '#F8FAFC' : prob >= 0.5 ? '#1D4ED8' : prob >= 0.2 ? '#93C5FD' : '#DBEAFE',
-                            color: prob >= 0.5 ? '#FFFFFF' : '#17212B',
+                            backgroundColor: prob === 0 ? '#FAFAFC' : prob >= 0.5 ? '#0066CC' : prob >= 0.2 ? '#93C5FD' : '#DBEAFE',
+                            color: prob >= 0.5 ? '#FFFFFF' : '#1D1D1F',
                           }}
                         >
                           {prob.toFixed(2)}
@@ -986,14 +993,14 @@ export function DataScienceLabModule() {
             <div className="h-[235px]">
               <ResponsiveContainer width="100%" height="100%">
                 <ScatterChart margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
-                  <CartesianGrid stroke="#EEF2F6" />
-                  <XAxis type="number" dataKey="vibZ" name="Vibration Z (σ)" tick={{ fill: '#647181', fontSize: 11 }} />
-                  <YAxis type="number" dataKey="tempZ" name="Coolant Z (σ)" tick={{ fill: '#647181', fontSize: 11 }} />
+                  <CartesianGrid stroke="#F2F2F7" />
+                  <XAxis type="number" dataKey="vibZ" name="Vibration Z (σ)" tick={{ fill: '#6E6E73', fontSize: 11 }} />
+                  <YAxis type="number" dataKey="tempZ" name="Coolant Z (σ)" tick={{ fill: '#6E6E73', fontSize: 11 }} />
                   <ZAxis range={[48, 48]} />
                   <Tooltip contentStyle={TOOLTIP_STYLE} />
                   <ReferenceLine x={1.8} stroke="#DC2626" strokeDasharray="3 3" />
                   <ReferenceLine y={1.8} stroke="#DC2626" strokeDasharray="3 3" />
-                  <Scatter name="Nominal" data={anomalies.filter((a) => !a.flagged)} fill="#2563EB" />
+                  <Scatter name="Nominal" data={anomalies.filter((a) => !a.flagged)} fill="#0071E3" />
                   <Scatter name="Flagged" data={anomalies.filter((a) => a.flagged)} fill="#DC2626" />
                 </ScatterChart>
               </ResponsiveContainer>
@@ -1002,15 +1009,146 @@ export function DataScienceLabModule() {
         )}
       </div>
 
+      {/* Mine-to-Mill Kuz-Ram P80 Blast Fragmentation Optimizer */}
+      <LabChartCard
+        index={25}
+        id="OPT-KUZRAM"
+        title="Mine-to-Mill (Kuz-Ram P80) Blast Fragmentation Optimizer"
+        subtitle="Balances marginal D&B explosive cost against shovel bucket fill, mill energy (kWh/t), and downstream net value per tonne."
+        sourceFile="src/simulation/operations.ts :: computeMineToMillOptimization"
+        equation="X50 = A * (1/PF)^0.8 * Q^0.167 * (115/RWS)^0.633  |  P80 = X50 * (ln5/ln2)^(1/n)  |  E_mill ~ P80^0.38"
+      >
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <div className="lg:col-span-4 space-y-4">
+            <div className="space-y-1">
+              <SliderField
+                id="m2m-powder-factor"
+                label="Powder Factor"
+                value={powderFactor}
+                min={0.25}
+                max={1.05}
+                step={0.01}
+                unit=" kg/t"
+                baselineValue={0.45}
+                onChange={setPowderFactor}
+              />
+              <p className="text-[11px] text-[#86868B]">Baseline ANFO energy reference is 0.45 kg/t.</p>
+            </div>
+            <div className="space-y-1">
+              <SliderField
+                id="m2m-rock-factor"
+                label="Rock Factor A (Blastability)"
+                value={rockFactorA}
+                min={4}
+                max={12}
+                step={0.5}
+                unit=""
+                baselineValue={8.0}
+                onChange={setRockFactorA}
+              />
+              <p className="text-[11px] text-[#86868B]">Lower values reflect softer fractured rock; higher values reflect hard massive ore.</p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <div className="rounded-[8px] border border-[#E5E5EA] bg-[#FAFAFC] p-2.5">
+                <div className="text-[10.5px] text-[#6E6E73]">P80 Size</div>
+                <div className="text-[16px] font-semibold font-mono tabular-nums text-[#1D1D1F] mt-0.5">
+                  {m2m.p80Mm} mm
+                </div>
+                <div className="text-[10px] font-mono text-[#86868B]">X50: {m2m.x50Mm} mm</div>
+              </div>
+              <div className="rounded-[8px] border border-[#E5E5EA] bg-[#FAFAFC] p-2.5">
+                <div className="text-[10.5px] text-[#6E6E73]">Bucket Fill</div>
+                <div className="text-[16px] font-semibold font-mono tabular-nums text-[#1D1D1F] mt-0.5">
+                  {m2m.bucketFillPct.toFixed(1)}%
+                </div>
+                <div className="text-[10px] font-mono text-[#86868B]">Dig: {m2m.digSpeedMult.toFixed(2)}x</div>
+              </div>
+              <div className="rounded-[8px] border border-[#E5E5EA] bg-[#FAFAFC] p-2.5">
+                <div className="text-[10.5px] text-[#6E6E73]">Mill Energy</div>
+                <div className="text-[16px] font-semibold font-mono tabular-nums text-[#1D1D1F] mt-0.5">
+                  {m2m.millKwhT.toFixed(2)}
+                </div>
+                <div className="text-[10px] font-mono text-[#86868B]">kWh/t · {m2m.crusherTph.toLocaleString()} t/h</div>
+              </div>
+              <div className={`rounded-[8px] border p-2.5 ${m2m.netValueGainUsdT >= 0 ? 'border-[#BBF7D0] bg-[#F0FDF4]' : 'border-[#FECACA] bg-[#FEF2F2]'}`}>
+                <div className="text-[10.5px] text-[#6E6E73]">Net Value</div>
+                <div className={`text-[16px] font-semibold font-mono tabular-nums mt-0.5 ${m2m.netValueGainUsdT >= 0 ? 'text-[#15803D]' : 'text-[#B91C1C]'}`}>
+                  {m2m.netValueGainUsdT >= 0 ? '+' : '-'}${Math.abs(m2m.netValueGainUsdT).toFixed(3)}/t
+                </div>
+                <div className="text-[10px] font-mono text-[#6E6E73]">
+                  {m2m.roiRatio > 0 ? `ROI: ${m2m.roiRatio.toFixed(1)}x` : `ΔBlast: $${m2m.extraBlastCostUsdT.toFixed(2)}/t`}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="lg:col-span-8 h-[270px]">
+            <ResponsiveContainer width="100%" height="100%">
+              <ComposedChart data={m2m.curve} margin={{ top: 10, right: 12, left: 6, bottom: 4 }}>
+                <CartesianGrid stroke="#F2F2F7" strokeDasharray="3 3" />
+                <XAxis
+                  dataKey="powderFactorKgT"
+                  tick={{ fill: '#6E6E73', fontSize: 11 }}
+                  tickFormatter={(v) => `${v}`}
+                  label={{ value: 'Powder Factor (kg/t)', position: 'insideBottom', offset: -2, fill: '#6E6E73', fontSize: 11 }}
+                />
+                <YAxis
+                  yAxisId="left"
+                  width={54}
+                  tick={{ fill: '#6E6E73', fontSize: 11 }}
+                  label={{ value: 'P80 (mm)', angle: -90, position: 'insideLeft', offset: 10, fill: '#6E6E73', fontSize: 11 }}
+                />
+                <YAxis
+                  yAxisId="right"
+                  orientation="right"
+                  width={46}
+                  tick={{ fill: '#15803D', fontSize: 11 }}
+                  tickFormatter={(v) => `$${v}`}
+                />
+                <YAxis
+                  yAxisId="kwh"
+                  orientation="right"
+                  hide
+                  width={0}
+                  domain={['dataMin - 2', 'dataMax + 2']}
+                />
+                <Tooltip
+                  contentStyle={TOOLTIP_STYLE}
+                  formatter={(value: unknown, name: unknown) => {
+                    const num = Number(value ?? 0);
+                    const lbl = String(name ?? '');
+                    if (lbl === 'Net Value ($/t)') return [`${num >= 0 ? '+' : '-'}$${Math.abs(num).toFixed(3)}/t`, lbl];
+                    if (lbl === 'P80 (mm)') return [`${num.toFixed(0)} mm`, lbl];
+                    if (lbl === 'Mill kWh/t') return [`${num.toFixed(2)} kWh/t`, lbl];
+                    return [String(num), lbl];
+                  }}
+                />
+                <Legend wrapperStyle={{ fontSize: '11.5px', paddingTop: '6px' }} />
+                <ReferenceLine
+                  yAxisId="left"
+                  x={Number((Math.round((powderFactor - 0.25) / 0.08) * 0.08 + 0.25).toFixed(2))}
+                  stroke="#D97706"
+                  strokeDasharray="4 4"
+                />
+                <Bar yAxisId="left" dataKey="p80Mm" name="P80 (mm)" fill="#93C5FD" radius={[4, 4, 0, 0]} maxBarSize={28} />
+                <Line yAxisId="kwh" type="monotone" dataKey="millKwhT" name="Mill kWh/t" stroke="#0071E3" strokeWidth={2} strokeDasharray="5 3" dot={{ r: 2.5 }} />
+                <Line yAxisId="right" type="monotone" dataKey="netValueUsdT" name="Net Value ($/t)" stroke="#16A34A" strokeWidth={2.2} dot={{ r: 3 }} />
+              </ComposedChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      </LabChartCard>
+
       {/* Benchmark Algorithm Summary Table */}
       <Card padding="p-0" className="overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-[#E4E9EF]">
-          <h3 className="text-[14.5px] font-semibold text-[#17212B]">Algorithm Logic &amp; Complexity Reference</h3>
-          <p className="text-[12px] text-[#647181]">Live comparative summary of all four supported haulage dispatch strategies.</p>
+        <div className="px-5 py-3.5 border-b border-[#E5E5EA]">
+          <h3 className="text-[14.5px] font-semibold text-[#1D1D1F]">Algorithm Logic &amp; Complexity Reference</h3>
+          <p className="text-[12px] text-[#6E6E73]">Live comparative summary of all four supported haulage dispatch strategies.</p>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse min-w-[660px] text-[12.5px]">
-            <thead className="bg-[#F8FAFC] border-b border-[#E4E9EF] text-[11.5px] text-[#647181]">
+            <thead className="bg-[#FAFAFC] border-b border-[#E5E5EA] text-[11.5px] text-[#6E6E73]">
               <tr>
                 <th className="px-4 h-9">Algorithm</th>
                 <th className="px-4 h-9">Complexity</th>
@@ -1021,15 +1159,15 @@ export function DataScienceLabModule() {
                 <th className="px-4 h-9 text-right">Status</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#EEF2F6]">
+            <tbody className="divide-y divide-[#F2F2F7]">
               {dispatchBench.map((b) => (
-                <tr key={b.algorithm} className="hover:bg-[#F5F7FA]">
-                  <td className="px-4 py-2.5 font-semibold text-[#17212B]">{b.label}</td>
-                  <td className="px-4 py-2.5 font-mono text-[11.5px] text-[#647181]">{b.complexity}</td>
+                <tr key={b.algorithm} className="hover:bg-[#F5F5F7]">
+                  <td className="px-4 py-2.5 font-semibold text-[#1D1D1F]">{b.label}</td>
+                  <td className="px-4 py-2.5 font-mono text-[11.5px] text-[#6E6E73]">{b.complexity}</td>
                   <td className="px-4 py-2.5 text-right font-mono tabular-nums">{b.tph.toLocaleString()}</td>
                   <td className="px-4 py-2.5 text-right font-mono tabular-nums">{b.waitMin.toFixed(2)} m</td>
                   <td className="px-4 py-2.5 text-right font-mono tabular-nums">${b.costPerTonne.toFixed(2)}</td>
-                  <td className="px-4 py-2.5 text-[#647181] max-w-[280px]">{b.logicSummary}</td>
+                  <td className="px-4 py-2.5 text-[#6E6E73] max-w-[280px]">{b.logicSummary}</td>
                   <td className="px-4 py-2.5 text-right">
                     <StatusText
                       label={b.algorithm === 'dynamic_mf' ? 'Recommended' : 'Benchmark'}
