@@ -13,6 +13,16 @@ import {
 } from 'recharts';
 import { ArrowRight, Box, FileText, RotateCcw, ShieldCheck } from 'lucide-react';
 import { useMine } from '../../context/MineContext';
+import { useProject } from '../../context/ProjectContext';
+import {
+  convertMass,
+  formatCostPerMass,
+  formatFuelPerMass,
+  formatKiloFuel,
+  formatKiloMass,
+  formatMassRate,
+  METRIC_UNITS,
+} from '../../domain/units';
 import { STATUS_LABELS } from '../../simulation/engine';
 import { AHS_PROFILES, buildDispatchMitigationRules, computeTruckTkphAnalysis } from '../../simulation/operations';
 import { MineScene3D } from '../twin/MineScene3D';
@@ -51,6 +61,8 @@ export function OverviewModule() {
     ambientTempC,
     tkphGovernorEnabled,
   } = useMine();
+  const { activeProject, activeReadiness, setScreenMode } = useProject();
+  const units = activeProject?.units ?? METRIC_UNITS;
   const activeHazardCount = Object.keys(segmentHazards).length;
   const ahsProfile = ahsMode ? AHS_PROFILES.autonomous : AHS_PROFILES.manned;
   const tkphCheck = useMemo(
@@ -90,7 +102,15 @@ export function OverviewModule() {
     ],
   );
 
-  const dayProduction = useMemo(() => shiftProduction.slice(0, 12), [shiftProduction]);
+  const dayProduction = useMemo(
+    () =>
+      shiftProduction.slice(0, 12).map((row) => ({
+        ...row,
+        actualMass: Math.round(convertMass(row.actualTonnes, units.massUnit)),
+        plannedMass: Math.round(convertMass(row.plannedTonnes, units.massUnit)),
+      })),
+    [shiftProduction, units.massUnit],
+  );
 
   const statusDistribution = useMemo(() => {
     const counts = new Map<string, number>();
@@ -129,10 +149,76 @@ export function OverviewModule() {
     });
   }, [fleet]);
 
+  if (activeProject && activeProject.fleet.length === 0) {
+    return (
+      <div className="space-y-5 max-w-[960px]">
+        <PageHeader
+          meta={`${activeProject.metadata.code} · ${activeProject.metadata.mineType.replace(/_/g, ' ')} · ${activeReadiness?.status ?? 'Setup Required'}`}
+          title={activeProject.metadata.name || 'Untitled Project'}
+          subtitle="This blank workspace has zero hidden demo fleet, routes, or sample coordinates."
+          actions={
+            <div className="flex items-center gap-2">
+              <Button variant="secondary" onClick={() => setScreenMode('launcher')}>
+                Templates
+              </Button>
+              <Button variant="primary" onClick={() => setActiveModule('config')}>
+                Open Project Studio
+              </Button>
+            </div>
+          }
+        />
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+          <div className="rounded-[12px] border border-[#E5E5EA] bg-white p-5 space-y-1.5">
+            <div className="text-[11px] font-mono text-[#86868B]">01 · SPATIAL</div>
+            <div className="text-[15px] font-semibold text-[#1D1D1F] font-mono tabular-nums">
+              {activeProject.spatialNodes.length} nodes · {activeProject.routes.length} routes
+            </div>
+            <p className="text-[12px] text-[#6E6E73]">
+              Draw boundary vertices, place loading/dumping nodes, and link haul routes.
+            </p>
+          </div>
+          <div className="rounded-[12px] border border-[#E5E5EA] bg-white p-5 space-y-1.5">
+            <div className="text-[11px] font-mono text-[#86868B]">02 · FLEET</div>
+            <div className="text-[15px] font-semibold text-[#1D1D1F] font-mono tabular-nums">
+              {activeProject.fleet.length} units configured
+            </div>
+            <p className="text-[12px] text-[#6E6E73]">
+              Add haul trucks, excavators, shovels, or custom specs to start simulation.
+            </p>
+          </div>
+          <div className="rounded-[12px] border border-[#E5E5EA] bg-white p-5 space-y-1.5">
+            <div className="text-[11px] font-mono text-[#86868B]">03 · READINESS</div>
+            <div className="text-[15px] font-semibold text-[#1D1D1F] font-mono tabular-nums">
+              {activeReadiness?.readinessPct ?? 0}% complete
+            </div>
+            <p className="text-[12px] text-[#6E6E73]">
+              {activeReadiness?.missingMandatory.length
+                ? `${activeReadiness.missingMandatory.length} mandatory item(s) pending.`
+                : 'Ready to simulate.'}
+            </p>
+          </div>
+        </div>
+
+        <div className="rounded-[12px] border border-[#E5E5EA] bg-white p-6 flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1 max-w-[560px]">
+            <div className="text-[14px] font-semibold text-[#1D1D1F]">Ready to configure your mine?</div>
+            <p className="text-[12.5px] text-[#6E6E73]">
+              Open Project Studio to set up site geometry, add equipment, toggle any of the 19 domain modules, or switch to an editable starter template anytime.
+            </p>
+          </div>
+          <Button variant="primary" onClick={() => setActiveModule('config')}>
+            Configure Project
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-5">
       <PageHeader
-        meta={`${config.pitCode} · ${ahsProfile.label} · Fatigue Factor ${ahsProfile.fatigueFactor.toFixed(2)}x`}
+        meta={`${config.pitCode} · ${ahsProfile.label} · Fatigue Factor ${ahsProfile.fatigueFactor.toFixed(2)}x${activeProject?.metadata.dataProvenance === 'illustrative_template' ? ' · Illustrative Template' : ''}`}
         title="Overview Command Center"
         subtitle="Synchronized operational snapshot across open-pit extraction benches, active haulage corridors, and fleet health."
         actions={
@@ -157,20 +243,20 @@ export function OverviewModule() {
       <section aria-label="Operational KPI snapshot" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         <KpiCard
           label="Material moved"
-          value={(snapshot.totalMaterialMoved / 1000).toFixed(1)}
-          unit="kt"
+          value={formatKiloMass(snapshot.totalMaterialMoved, units, 1).split(' ')[0]}
+          unit={units.massUnit === 't' ? 'kt' : 'kst'}
           delta={`${snapshot.productionAchievementPct.toFixed(1)}%`}
           deltaTone={snapshot.productionAchievementPct >= 95 ? 'positive' : 'warning'}
-          context={`Plan ${(snapshot.plannedMaterialMoved / 1000).toFixed(1)} kt`}
+          context={`Plan ${formatKiloMass(snapshot.plannedMaterialMoved, units, 1)}`}
           onClick={() => setActiveModule('production')}
         />
         <KpiCard
-          label="Tonnes per hour"
-          value={snapshot.tonnesPerHour.toLocaleString()}
-          unit="t/h"
+          label={units.massUnit === 't' ? 'Tonnes per hour' : 'Short tons per hour'}
+          value={formatMassRate(snapshot.tonnesPerHour, units).split(' ')[0]}
+          unit={units.massUnit === 't' ? 't/h' : 'st/h'}
           delta={appliedOptimized ? `+${Math.max(0, optimization.deltaProductionPct).toFixed(1)}%` : 'Base'}
           deltaTone={appliedOptimized ? 'positive' : 'neutral'}
-          context={`Target ${snapshot.targetTonnesPerHour.toLocaleString()} t/h`}
+          context={`Target ${formatMassRate(snapshot.targetTonnesPerHour, units)}`}
           onClick={() => setActiveModule('haulage')}
         />
         <KpiCard
@@ -191,9 +277,9 @@ export function OverviewModule() {
         <div className="col-span-2 sm:col-span-1">
           <KpiCard
             label="Fuel consumption"
-            value={(snapshot.fuelConsumptionLiters / 1000).toFixed(1)}
-            unit="kL"
-            context={`${snapshot.fuelPerTonne.toFixed(3)} L/tonne`}
+            value={formatKiloFuel(snapshot.fuelConsumptionLiters, units, 1).split(' ')[0]}
+            unit={units.fuelUnit === 'L' ? 'kL' : 'kgal'}
+            context={formatFuelPerMass(snapshot.fuelPerTonne, units, 3)}
             onClick={() => setActiveModule('energy')}
           />
         </div>
@@ -223,8 +309,8 @@ export function OverviewModule() {
         </div>
         <div className="lg:pl-4 pt-2.5 lg:pt-0">
           <InlineMetric
-            label="Est. cost / tonne"
-            value={`$${snapshot.costPerTonneUsd.toFixed(2)}`}
+            label={`Est. cost / ${units.massUnit}`}
+            value={formatCostPerMass(snapshot.costPerTonneUsd, units)}
           />
         </div>
       </div>
@@ -234,7 +320,7 @@ export function OverviewModule() {
         <Card className="xl:col-span-7 flex flex-col">
           <SectionHeader
             title="Production output vs target"
-            description="Hourly day-shift material moved (tonnes) compared with planned baseline target."
+            description={`Hourly day-shift material moved (${units.massUnit === 't' ? 'tonnes' : 'short tons'}) compared with planned baseline target.`}
             action={
               <button
                 type="button"
@@ -261,11 +347,11 @@ export function OverviewModule() {
                     boxShadow: '0 4px 12px rgba(15,23,42,0.06)',
                   }}
                 />
-                <Bar dataKey="actualTonnes" name="Actual (t)" fill="#0071E3" radius={[3, 3, 0, 0]} maxBarSize={26} />
+                <Bar dataKey="actualMass" name={`Actual (${units.massUnit})`} fill="#0071E3" radius={[3, 3, 0, 0]} maxBarSize={26} />
                 <Line
                   type="monotone"
-                  dataKey="plannedTonnes"
-                  name="Target (t)"
+                  dataKey="plannedMass"
+                  name={`Target (${units.massUnit})`}
                   stroke="#1D1D1F"
                   strokeWidth={1.75}
                   strokeDasharray="4 4"
@@ -277,7 +363,7 @@ export function OverviewModule() {
           <div className="flex items-center gap-5 mt-3 pt-3 border-t border-[#F2F2F7] text-[11.5px] text-[#6E6E73]">
             <span className="inline-flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-[2px] bg-[#0071E3]" />
-              Actual tonnes moved
+              Actual {units.massUnit === 't' ? 'tonnes' : 'short tons'} moved
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="w-3.5 h-[2px] bg-[#1D1D1F]" />

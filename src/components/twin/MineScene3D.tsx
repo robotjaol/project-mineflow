@@ -183,6 +183,11 @@ export interface MineScene3DProps {
   onReady?: () => void;
   dragMode?: 'orbit' | 'pan';
   onReleaseCameraMode?: () => void;
+  boundaryVertices?: { x: number; y: number; elevationM?: number }[];
+  customNodes?: { id: string; name: string; kind: string; x: number; y: number; elevationM?: number }[];
+  isBlankSandbox?: boolean;
+  placementMode?: boolean;
+  onPlaceNode?: (pt: { x: number; y: number; elevationM: number }) => void;
 }
 
 export function MineScene3D(props: MineScene3DProps) {
@@ -203,6 +208,10 @@ export function MineScene3D(props: MineScene3DProps) {
   const skipNextPresetRef = useRef(false);
   const controlsRef = useRef<OrbitControls | null>(null);
   const layerGroupsRef = useRef<Record<keyof SpatialLayerState, THREE.Group> | null>(null);
+  const boundaryGroupRef = useRef<THREE.Group | null>(null);
+  const customNodesGroupRef = useRef<THREE.Group | null>(null);
+  const sceneReadyVersionRef = useRef(0);
+  const [sceneMountTick, setSceneMountTick] = useState(0);
 
   useEffect(() => {
     if (lastCameraModeRef.current !== props.cameraMode) {
@@ -233,10 +242,101 @@ export function MineScene3D(props: MineScene3DProps) {
   useEffect(() => {
     const groups = layerGroupsRef.current;
     if (!groups) return;
+    const blank = Boolean(props.isBlankSandbox);
     (Object.keys(props.layers) as (keyof SpatialLayerState)[]).forEach((k) => {
-      if (groups[k]) groups[k].visible = props.layers[k];
+      if (!groups[k]) return;
+      if (blank && (k === 'drillBlast' || k === 'blockModel' || k === 'trolleyRamp' || k === 'slopeHeatmap' || k === 'elevation')) {
+        groups[k].visible = false;
+      } else {
+        groups[k].visible = props.layers[k];
+      }
     });
-  }, [props.layers]);
+  }, [props.layers, props.isBlankSandbox, sceneMountTick]);
+
+  // Dynamically sync custom site boundary ribbon + corner survey posts
+  useEffect(() => {
+    const group = boundaryGroupRef.current;
+    if (!group) return;
+    while (group.children.length > 0) {
+      const child = group.children.pop()!;
+      if ((child as THREE.Mesh).geometry) (child as THREE.Mesh).geometry.dispose();
+      const mat = (child as THREE.Mesh).material;
+      if (mat && !Array.isArray(mat)) mat.dispose();
+    }
+    const verts = props.boundaryVertices ?? [];
+    if (verts.length < 3) return;
+    const blank = Boolean(props.isBlankSandbox);
+    const benches = props.benchCount;
+    const pts = verts.map((v) => {
+      const gy = blank ? 0.25 : getPitTerrainHeight(v.x, v.y, benches) + 1.4;
+      return new THREE.Vector3(v.x, gy, v.y);
+    });
+    const closedPts = [...pts, pts[0].clone()];
+    const lineGeo = new THREE.BufferGeometry().setFromPoints(closedPts);
+    const lineMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.95 });
+    group.add(new THREE.Line(lineGeo, lineMat));
+
+    const postGeo = new THREE.CylinderGeometry(0.32, 0.32, 3.2, 6);
+    const postMat = new THREE.MeshBasicMaterial({ color: 0x0ea5e9 });
+    pts.forEach((p) => {
+      const post = new THREE.Mesh(postGeo, postMat);
+      post.position.set(p.x, p.y + 0.8, p.z);
+      group.add(post);
+    });
+  }, [props.boundaryVertices, props.isBlankSandbox, props.benchCount, sceneMountTick]);
+
+  // Dynamically sync custom placed SpatialNodes inside 3D viewport
+  useEffect(() => {
+    const group = customNodesGroupRef.current;
+    if (!group) return;
+    while (group.children.length > 0) {
+      const child = group.children.pop()!;
+      if ((child as THREE.Mesh).geometry) (child as THREE.Mesh).geometry.dispose();
+      const mat = (child as THREE.Mesh).material;
+      if (mat && !Array.isArray(mat)) mat.dispose();
+    }
+    const nodes = props.customNodes ?? [];
+    if (nodes.length === 0) return;
+    const blank = Boolean(props.isBlankSandbox);
+    const benches = props.benchCount;
+    const colorMap: Record<string, number> = {
+      pit: 0x0071e3,
+      loading: 0x2563eb,
+      crusher: 0x10b981,
+      processing: 0x10b981,
+      dump: 0xd97706,
+      stockpile: 0xf59e0b,
+      workshop: 0x64748b,
+      fuel: 0x06b6d4,
+      office: 0x6366f1,
+      utilities: 0x8b5cf6,
+    };
+    nodes.forEach((n) => {
+      const gy = blank ? 0 : getPitTerrainHeight(n.x, n.y, benches);
+      const col = colorMap[n.kind] ?? 0x0071e3;
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(2.1, 2.7, 24),
+        new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide, transparent: true, opacity: 0.85, depthWrite: false }),
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(n.x, gy + 0.22, n.y);
+      group.add(ring);
+
+      const mast = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.22, 0.35, 4.6, 6),
+        new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.6, roughness: 0.4 }),
+      );
+      mast.position.set(n.x, gy + 2.3, n.y);
+      group.add(mast);
+
+      const beacon = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.95, 0),
+        new THREE.MeshBasicMaterial({ color: col }),
+      );
+      beacon.position.set(n.x, gy + 5.2, n.y);
+      group.add(beacon);
+    });
+  }, [props.customNodes, props.isBlankSandbox, props.benchCount, sceneMountTick]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -526,18 +626,39 @@ export function MineScene3D(props: MineScene3DProps) {
       metalness: 0.03,
     });
     applyTerrainTriplanarPatch(terrainMat, terrainUniforms);
+    const isBlank = Boolean(propsRef.current.isBlankSandbox);
+    if (isBlank) {
+      const posArr = terrainGeo.attributes.position as THREE.BufferAttribute;
+      const colArr = terrainGeo.attributes.color as THREE.BufferAttribute;
+      for (let i = 0; i < posArr.count; i++) {
+        posArr.setY(i, 0);
+        colArr.setXYZ(i, 0.36, 0.39, 0.42);
+      }
+      posArr.needsUpdate = true;
+      colArr.needsUpdate = true;
+      terrainGeo.computeVertexNormals();
+    }
     const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
     terrainMesh.receiveShadow = true;
     scene.add(terrainMesh);
 
-    const datumGrid = new THREE.GridHelper(320, 32, 0x263240, 0x1a232d);
-    datumGrid.position.y = -18.2;
+    const datumGrid = new THREE.GridHelper(320, 32, isBlank ? 0x38bdf8 : 0x263240, isBlank ? 0x334155 : 0x1a232d);
+    datumGrid.position.y = isBlank ? 0.08 : -18.2;
     (datumGrid.material as THREE.Material).transparent = true;
-    (datumGrid.material as THREE.Material).opacity = 0.2;
+    (datumGrid.material as THREE.Material).opacity = isBlank ? 0.55 : 0.2;
     scene.add(datumGrid);
 
-    // 2. Animated GLSL dewatering sump pond (waves, Fresnel sky reflection, caustics, rain ripples)
+    const boundaryGroup = new THREE.Group();
+    scene.add(boundaryGroup);
+    boundaryGroupRef.current = boundaryGroup;
+
+    const customNodesGroup = new THREE.Group();
+    scene.add(customNodesGroup);
+    customNodesGroupRef.current = customNodesGroup;
+
+    // 2. Animated GLSL dewatering sump pond (hidden in blank sandbox mode)
     const sumpWater = createSumpWaterSurface();
+    sumpWater.mesh.visible = !isBlank;
     scene.add(sumpWater.mesh);
 
     // 3. Context-aware procedural asset scattering: fractured talus boulders, outer-rim trees/scrub
@@ -590,6 +711,7 @@ export function MineScene3D(props: MineScene3DProps) {
     rocks.instanceMatrix.needsUpdate = true;
     if (rocks.instanceColor) rocks.instanceColor.needsUpdate = true;
     rocks.computeBoundingSphere();
+    rocks.visible = !isBlank;
     scene.add(rocks);
 
     // Outer-rim multi-tier conifer pine groves (avoiding crusher, workshop, and stockpiles)
@@ -664,6 +786,9 @@ export function MineScene3D(props: MineScene3DProps) {
     treeTrunks.computeBoundingSphere();
     treeLow.computeBoundingSphere();
     treeHigh.computeBoundingSphere();
+    treeTrunks.visible = !isBlank;
+    treeLow.visible = !isBlank;
+    treeHigh.visible = !isBlank;
     scene.add(treeTrunks);
     scene.add(treeLow);
     scene.add(treeHigh);
@@ -671,6 +796,7 @@ export function MineScene3D(props: MineScene3DProps) {
 
     // 4. Industrial facilities + animated conveyor ore lumps + light masts + radar dish
     const infra = createMineInfrastructure(mats, propsRef.current.benchCount);
+    infra.group.visible = !isBlank;
     scene.add(infra.group);
 
     // 5. Spline curves for haul routes + clickable Haul Road Segments + Hazard Beacons + Spatial Layers
@@ -1176,10 +1302,16 @@ export function MineScene3D(props: MineScene3DProps) {
     });
 
     (Object.keys(layerGroups) as (keyof SpatialLayerState)[]).forEach((k) => {
-      layerGroups[k].visible = propsRef.current.layers[k];
+      if (isBlank && (k === 'drillBlast' || k === 'blockModel' || k === 'trolleyRamp' || k === 'slopeHeatmap' || k === 'elevation')) {
+        layerGroups[k].visible = false;
+      } else {
+        layerGroups[k].visible = propsRef.current.layers[k];
+      }
       scene.add(layerGroups[k]);
     });
     layerGroupsRef.current = layerGroups;
+    sceneReadyVersionRef.current += 1;
+    setSceneMountTick(sceneReadyVersionRef.current);
 
     // 6. Clickable Operational Zone markers
     propsRef.current.zones.forEach((z) => {
@@ -1240,6 +1372,15 @@ export function MineScene3D(props: MineScene3DProps) {
       else if (unit.type === 'dozer') group = createDozerMesh(unit, mats);
       else if (unit.type === 'grader') group = createGraderMesh(unit, mats);
       else group = createSupportTankerMesh(unit, mats);
+
+      // Proportional visual scaling based on configured unit payload capacity
+      if (unit.type === 'truck' && unit.capacityTonnes > 0) {
+        const s = THREE.MathUtils.clamp(Math.cbrt(unit.capacityTonnes / 220), 0.76, 1.18);
+        group.scale.setScalar(s);
+      } else if (unit.type === 'excavator' && unit.capacityTonnes > 0) {
+        const s = THREE.MathUtils.clamp(Math.cbrt(unit.capacityTonnes / 40), 0.8, 1.18);
+        group.scale.setScalar(s);
+      }
 
       group.position.set(unit.position[0], unit.position[1], unit.position[2]);
       group.rotation.y = unit.headingRad;
@@ -1314,6 +1455,18 @@ export function MineScene3D(props: MineScene3DProps) {
       pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointerNdc, camera);
+      if (propsRef.current.placementMode && propsRef.current.onPlaceNode) {
+        const terrainHits = raycaster.intersectObject(terrainMesh, false);
+        if (terrainHits.length > 0) {
+          const p = terrainHits[0].point;
+          propsRef.current.onPlaceNode({
+            x: Math.round(p.x),
+            y: Math.round(p.z),
+            elevationM: Math.round(p.y),
+          });
+        }
+        return;
+      }
       const hits = raycaster.intersectObjects(interactables, true);
       if (hits.length > 0) {
         let obj: THREE.Object3D | null = hits[0].object;
@@ -2034,6 +2187,8 @@ export function MineScene3D(props: MineScene3DProps) {
       ro.disconnect();
       controls.removeEventListener('start', onControlStart);
       controlsRef.current = null;
+      boundaryGroupRef.current = null;
+      customNodesGroupRef.current = null;
       controls.dispose();
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
@@ -2080,7 +2235,15 @@ export function MineScene3D(props: MineScene3DProps) {
         data-detour-count={Object.keys(props.detourUnits ?? {}).length}
         data-equipment-count={props.fleet.length}
         data-drag-mode={props.dragMode ?? 'orbit'}
-        className={`w-full h-full ${props.dragMode === 'pan' ? 'cursor-move' : 'cursor-grab active:cursor-grabbing'}`}
+        data-blank-sandbox={props.isBlankSandbox ? 'true' : 'false'}
+        data-placement-mode={props.placementMode ? 'true' : 'false'}
+        className={`w-full h-full ${
+          props.placementMode
+            ? 'cursor-crosshair'
+            : props.dragMode === 'pan'
+              ? 'cursor-move'
+              : 'cursor-grab active:cursor-grabbing'
+        }`}
       />
       {/* 3D Floating Unit ID Overlay (direct DOM transform updates, zero 60Hz React renders) */}
       {!props.compact && (

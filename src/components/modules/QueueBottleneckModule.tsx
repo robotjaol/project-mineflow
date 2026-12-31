@@ -14,6 +14,8 @@ import {
 } from 'recharts';
 import { SlidersHorizontal, Sparkles } from 'lucide-react';
 import { useMine } from '../../context/MineContext';
+import { useProject } from '../../context/ProjectContext';
+import { formatMassRate, METRIC_UNITS } from '../../domain/units';
 import { computeDozerPushSimulation } from '../../simulation/fieldOps';
 import {
   Button,
@@ -31,6 +33,8 @@ type QueueTab = 'zones' | 'disposal';
 
 export function QueueBottleneckModule() {
   const { zones, fleet, setSelectedZoneId, setActiveModule, snapshot, haulageParams, pushToast } = useMine();
+  const { activeProject } = useProject();
+  const units = activeProject?.units ?? METRIC_UNITS;
   const [tab, setTab] = useState<QueueTab>('zones');
 
   // Disposal Capacity & Dozer Push-Distance Simulator state
@@ -109,7 +113,12 @@ export function QueueBottleneckModule() {
             <KpiCard label="Avg queue wait" value={snapshot.avgQueueWaitMin.toFixed(2)} unit="min" context="Per truck cycle" />
             <KpiCard label="Queued trucks" value={totalQueuedTrucks} context="Currently idling in line" />
             <KpiCard label="Active hotspots" value={congested.length} deltaTone={congested.length > 0 ? 'warning' : 'positive'} context="Exceeding wait threshold" />
-            <KpiCard label="Est. throughput loss" value={estHourlyLoss.toLocaleString()} unit="t/h" context="Recoverable capacity" />
+            <KpiCard
+              label="Est. throughput loss"
+              value={formatMassRate(estHourlyLoss, units).split(' ')[0]}
+              unit={units.massUnit === 't' ? 't/h' : 'st/h'}
+              context="Recoverable capacity"
+            />
           </div>
 
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
@@ -151,7 +160,7 @@ export function QueueBottleneckModule() {
                     <div className="min-w-0">
                       <div className="text-[13px] font-medium text-[#1D1D1F] truncate">{z.name}</div>
                       <div className="text-[11.5px] font-mono text-[#86868B] mt-0.5">
-                        {z.benchLevel} · {z.assignedEquipmentCount} units · {z.throughputTph.toLocaleString()} t/h
+                        {z.benchLevel} · {z.assignedEquipmentCount} units · {formatMassRate(z.throughputTph, units)}
                       </div>
                     </div>
                     <div className="text-right shrink-0">

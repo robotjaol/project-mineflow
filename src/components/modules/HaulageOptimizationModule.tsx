@@ -13,6 +13,13 @@ import {
 } from 'recharts';
 import { ArrowRight, CheckCircle2, RotateCcw, Route, SlidersHorizontal } from 'lucide-react';
 import { useMine } from '../../context/MineContext';
+import { useProject } from '../../context/ProjectContext';
+import {
+  formatCostPerMass,
+  formatFuelPerMass,
+  formatMassRate,
+  METRIC_UNITS,
+} from '../../domain/units';
 import {
   computeDispatchMoves,
   computeFleetSensitivityCurve,
@@ -40,6 +47,8 @@ export function HaulageOptimizationModule() {
     dispatchAlgorithm,
     setDispatchAlgorithm,
   } = useMine();
+  const { activeProject } = useProject();
+  const units = activeProject?.units ?? METRIC_UNITS;
 
   const [objective, setObjective] = useState<OptimizationObjective>('throughput');
 
@@ -102,11 +111,11 @@ export function HaulageOptimizationModule() {
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         <KpiCard
           label="Optimized output"
-          value={optimization.optimized.productionTph.toLocaleString()}
-          unit="t/h"
+          value={formatMassRate(optimization.optimized.productionTph, units).split(' ')[0]}
+          unit={units.massUnit === 't' ? 't/h' : 'st/h'}
           delta={`${optimization.deltaProductionPct >= 0 ? '+' : ''}${optimization.deltaProductionPct.toFixed(1)}%`}
           deltaTone={optimization.deltaProductionPct >= 0 ? 'positive' : 'negative'}
-          context={`Baseline ${optimization.baseline.productionTph.toLocaleString()} t/h`}
+          context={`Baseline ${formatMassRate(optimization.baseline.productionTph, units)}`}
         />
         <KpiCard
           label="Cycle time"
@@ -126,18 +135,18 @@ export function HaulageOptimizationModule() {
         />
         <KpiCard
           label="Fuel intensity"
-          value={optimization.optimized.fuelPerTonne.toFixed(3)}
-          unit="L/t"
+          value={formatFuelPerMass(optimization.optimized.fuelPerTonne, units, 3).split(' ')[0]}
+          unit={`${units.fuelUnit}/${units.massUnit}`}
           delta={`${optimization.deltaFuelPerTonnePct.toFixed(1)}%`}
           deltaTone={optimization.deltaFuelPerTonnePct <= 0 ? 'positive' : 'negative'}
           context={`Match factor ${optimization.optimized.matchFactor.toFixed(2)}`}
         />
         <KpiCard
-          label="Est. cost / tonne"
-          value={`$${optimization.optimized.costPerTonneUsd.toFixed(2)}`}
+          label={`Est. cost / ${units.massUnit}`}
+          value={formatCostPerMass(optimization.optimized.costPerTonneUsd, units)}
           delta={`${optimization.deltaCostPerTonnePct.toFixed(1)}%`}
           deltaTone={optimization.deltaCostPerTonnePct <= 0 ? 'positive' : 'negative'}
-          context={`Baseline $${optimization.baseline.costPerTonneUsd.toFixed(2)}`}
+          context={`Baseline ${formatCostPerMass(optimization.baseline.costPerTonneUsd, units)}`}
         />
       </div>
 

@@ -23,6 +23,14 @@ import {
   decodeScenarioShareParam,
 } from '../simulation/operations';
 import { clearAllStored, loadStored, saveStored } from '../utils/storage';
+import { useProject } from './ProjectContext';
+import {
+  instanceToLegacyType,
+  projectToHaulageParams,
+  projectToMineConfig,
+  projectToZonesAndRoutes,
+} from '../domain/projectSimulation';
+import { isHaulerCategory, isLoaderCategory } from '../domain/equipmentLibrary';
 import type {
   BayDetourTarget,
   CameraMode,
@@ -244,7 +252,26 @@ function readInitialModule(): ModuleId {
 
 const MineContext = createContext<MineContextValue | null>(null);
 
+function emptyHaulageMetrics() {
+  return {
+    productionTph: 0,
+    shiftTonnes: 0,
+    avgCycleTimeMin: 0,
+    avgWaitTimeMin: 0,
+    fleetUtilizationPct: 0,
+    excavatorUtilizationPct: 0,
+    fuelLphTotal: 0,
+    fuelPerTonne: 0,
+    costPerTonneUsd: 0,
+    matchFactor: 0,
+    targetAchievementPct: 0,
+  };
+}
+
 export function MineProvider({ children }: { children: React.ReactNode }) {
+  const { activeProject, activeSimulation, updateActiveProject } = useProject();
+  const activeProjectId = activeProject?.metadata.id ?? null;
+
   const [activeModule, setActiveModuleState] = useState<ModuleId>(readInitialModule);
   const [sidebarExpanded, setSidebarExpanded] = useState<boolean>(false);
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
@@ -254,7 +281,7 @@ export function MineProvider({ children }: { children: React.ReactNode }) {
 
   const [environmentMode, setEnvironmentMode] = useState<EnvironmentMode>('Simulation');
   const [selectedSite, setSelectedSite] = useState<string>(() =>
-    loadStored('selectedSite', 'Kaltim East Pit - Sector B'),
+    activeProject?.metadata.name || loadStored('selectedSite', 'Untitled Project'),
   );
 
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
@@ -348,14 +375,22 @@ export function MineProvider({ children }: { children: React.ReactNode }) {
   const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
   const [selectedSegment, setSelectedSegment] = useState<HaulSegmentInfo | null>(null);
 
-  const [config, setConfig] = useState<MineConfig>(() => ({
-    ...DEFAULT_MINE_CONFIG,
-    ...loadStored<Partial<MineConfig>>('config', {}),
-  }));
-  const [haulageParams, setHaulageParams] = useState<HaulageParams>(() => ({
-    ...DEFAULT_HAULAGE_PARAMS,
-    ...loadStored<Partial<HaulageParams>>('haulageParams', {}),
-  }));
+  const [config, setConfig] = useState<MineConfig>(() =>
+    activeProject
+      ? projectToMineConfig(activeProject)
+      : {
+          ...DEFAULT_MINE_CONFIG,
+          ...loadStored<Partial<MineConfig>>('config', {}),
+        },
+  );
+  const [haulageParams, setHaulageParams] = useState<HaulageParams>(() =>
+    activeProject
+      ? projectToHaulageParams(activeProject)
+      : {
+          ...DEFAULT_HAULAGE_PARAMS,
+          ...loadStored<Partial<HaulageParams>>('haulageParams', {}),
+        },
+  );
   const [appliedOptimized, setAppliedOptimized] = useState<boolean>(() =>
     loadStored<boolean>('appliedOptimized', false),
   );
@@ -378,28 +413,45 @@ export function MineProvider({ children }: { children: React.ReactNode }) {
   const [activities, setActivities] = useState<SimulationActivity[]>(generateInitialActivity);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
-  // Persist user settings cleanly in localStorage
-  useEffect(() => { saveStored('selectedSite', selectedSite); }, [selectedSite]);
+  // Synchronize MineContext whenever activeProject changes (strict isolation between projects)
+  const syncedProjectIdRef = React.useRef<string | null>(activeProjectId);
+  useEffect(() => {
+    if (!activeProject) return;
+    setSelectedSite(activeProject.metadata.name || 'Untitled Project');
+    setConfig(projectToMineConfig(activeProject));
+    setHaulageParams(projectToHaulageParams(activeProject));
+    if (syncedProjectIdRef.current !== activeProject.metadata.id) {
+      syncedProjectIdRef.current = activeProject.metadata.id;
+      setSelectedEquipmentId(null);
+      setSelectedZoneId(null);
+      setSelectedSegment(null);
+      setHeldUnitIds([]);
+      setDetourUnits({});
+      setTruckOverrides({});
+      setAppliedOptimized(false);
+      setSegmentHazards({});
+      setSelectedBlock(null);
+      setActiveScenarioId('scn-baseline');
+      setAcknowledgedAlertIds([]);
+      setWeatherModeState('clear');
+      setAhsModeState(false);
+      setTkphGovernorEnabled(false);
+      setRadioEvents([]);
+    }
+  }, [activeProject]);
+
+  // Persist UI preferences cleanly in localStorage
   useEffect(() => { saveStored('lightingMode', lightingMode); }, [lightingMode]);
   useEffect(() => { saveStored('weatherMode', weatherMode); }, [weatherMode]);
-  useEffect(() => { saveStored('segmentHazards', segmentHazards); }, [segmentHazards]);
   useEffect(() => { saveStored('scheduledPms', scheduledPms); }, [scheduledPms]);
-  useEffect(() => { saveStored('ahsMode', ahsMode); }, [ahsMode]);
-  useEffect(() => { saveStored('oreCutoffGrade', oreCutoffGrade); }, [oreCutoffGrade]);
   useEffect(() => { saveStored('ambientTempC', ambientTempC); }, [ambientTempC]);
   useEffect(() => { saveStored('carbonPriceUsd', carbonPriceUsd); }, [carbonPriceUsd]);
-  useEffect(() => { saveStored('tkphGovernorEnabled', tkphGovernorEnabled); }, [tkphGovernorEnabled]);
   useEffect(() => { saveStored('layers', layers); }, [layers]);
   useEffect(() => { saveStored('graphicsQuality', graphicsQuality); }, [graphicsQuality]);
   useEffect(() => { saveStored('animationIntensity', animationIntensity); }, [animationIntensity]);
   useEffect(() => { saveStored('showLabels3D', showLabels3D); }, [showLabels3D]);
   useEffect(() => { saveStored('dispatchAlgorithm', dispatchAlgorithm); }, [dispatchAlgorithm]);
-  useEffect(() => { saveStored('config', config); }, [config]);
-  useEffect(() => { saveStored('haulageParams', haulageParams); }, [haulageParams]);
-  useEffect(() => { saveStored('appliedOptimized', appliedOptimized); }, [appliedOptimized]);
-  useEffect(() => { saveStored('truckOverrides', truckOverrides); }, [truckOverrides]);
   useEffect(() => { saveStored('customScenarios', customScenarios); }, [customScenarios]);
-  useEffect(() => { saveStored('ackAlerts', acknowledgedAlertIds); }, [acknowledgedAlertIds]);
 
   const setActiveModule = useCallback((mod: ModuleId) => {
     setActiveModuleState(mod);
@@ -530,18 +582,56 @@ export function MineProvider({ children }: { children: React.ReactNode }) {
     [pushRadioEvent, pushToast],
   );
 
-  // Derived deterministic data model
-  const { zones: baseZones, routes: baseRoutes } = useMemo(() => buildZonesAndRoutes(), []);
+  // Derived deterministic data model strictly bound to activeProject (zero Sector B leakage on blank projects)
+  const hasActiveProject = Boolean(activeProject);
+  const projectTruckCount = activeProject
+    ? activeProject.fleet.filter((u) => isHaulerCategory(u.category)).length
+    : 0;
+  const projectLoaderCount = activeProject
+    ? activeProject.fleet.filter((u) => isLoaderCategory(u.category)).length
+    : 0;
+  const hasFullSimInputs =
+    !hasActiveProject || (projectTruckCount > 0 && projectLoaderCount > 0 && (activeProject?.routes.length ?? 0) > 0);
 
-  const optimization = useMemo(
-    () => runHaulageOptimization(haulageParams, config, baseRoutes, baseZones),
-    [haulageParams, config, baseRoutes, baseZones],
-  );
+  const { zones: baseZones, routes: baseRoutes } = useMemo(() => {
+    if (activeProject) {
+      return projectToZonesAndRoutes(activeProject);
+    }
+    return buildZonesAndRoutes();
+  }, [activeProject]);
+
+  const optimization = useMemo<HaulageOptimizationResult>(() => {
+    if (!hasFullSimInputs || baseRoutes.length === 0 || haulageParams.truckCount <= 0 || haulageParams.excavatorCount <= 0) {
+      const empty = emptyHaulageMetrics();
+      return {
+        baseline: empty,
+        optimized: empty,
+        allocations: [],
+        deltaProductionPct: 0,
+        deltaCycleTimePct: 0,
+        deltaWaitTimePct: 0,
+        deltaFuelPerTonnePct: 0,
+        deltaCostPerTonnePct: 0,
+        assumptions: [
+          'Add at least one loader, one haul truck, and one active haul route to compute match-factor allocation.',
+        ],
+      };
+    }
+    return runHaulageOptimization(haulageParams, config, baseRoutes, baseZones);
+  }, [hasFullSimInputs, haulageParams, config, baseRoutes, baseZones]);
 
   const routes = useMemo<HaulRoute[]>(() => {
+    if (baseRoutes.length === 0) return [];
+    const baseAvgDist =
+      baseRoutes.reduce((s, r) => s + r.distanceKm, 0) / Math.max(1, baseRoutes.length);
+    const scale =
+      !hasActiveProject
+        ? haulageParams.haulDistanceKm / 3.2
+        : baseAvgDist > 0
+          ? haulageParams.haulDistanceKm / baseAvgDist
+          : 1;
     return baseRoutes.map((rt, idx) => {
       const alloc = optimization.allocations[idx];
-      const scale = haulageParams.haulDistanceKm / 3.2;
       const traffic = alloc
         ? appliedOptimized
           ? alloc.optimizedTrucks
@@ -549,13 +639,71 @@ export function MineProvider({ children }: { children: React.ReactNode }) {
         : rt.trafficDensity;
       return {
         ...rt,
-        distanceKm: Number((rt.distanceKm * scale).toFixed(2)),
+        distanceKm: Number(Math.max(0.1, rt.distanceKm * scale).toFixed(2)),
         trafficDensity: traffic,
       };
     });
-  }, [baseRoutes, optimization.allocations, haulageParams.haulDistanceKm, appliedOptimized]);
+  }, [baseRoutes, hasActiveProject, optimization.allocations, haulageParams.haulDistanceKm, appliedOptimized]);
 
   const fleet = useMemo<EquipmentUnit[]>(() => {
+    if (activeProject && activeProject.fleet.length === 0) {
+      return [];
+    }
+
+    if (activeProject && (!hasFullSimInputs || routes.length === 0)) {
+      return activeProject.fleet.map((inst, idx) => {
+        const node = activeProject.spatialNodes.find(
+          (n) => n.id === inst.assignedLoadingNodeId || n.id === inst.assignedDumpingNodeId,
+        );
+        const angle = (idx / Math.max(1, activeProject.fleet.length)) * Math.PI * 2;
+        const pos: [number, number, number] = node
+          ? [node.x + Math.cos(angle) * 8, node.elevationM, node.y + Math.sin(angle) * 8]
+          : [Math.cos(angle) * 24, 0, Math.sin(angle) * 24];
+        const cond = inst.maintenanceConditionPct;
+        const vib = cond >= 75 ? 2.1 : cond >= 45 ? 4.4 : 7.1;
+        const cool = cond >= 75 ? 84 : cond >= 45 ? 92 : 101;
+        const oil = cond >= 75 ? 90 : cond >= 45 ? 68 : 42;
+        const health = computeHealthScore(vib, cool, oil, config);
+        const isHeld = heldUnitIds.includes(inst.code);
+        return {
+          id: inst.code,
+          name: `${inst.manufacturer} ${inst.model}`.trim(),
+          model: inst.model,
+          type: instanceToLegacyType(inst),
+          status: isHeld ? 'idle' : inst.status === 'active' ? 'idle' : inst.status === 'standby' ? 'idle' : 'maintenance',
+          location: node?.name ?? 'Unassigned',
+          benchLevel: node?.benchLevel ?? 'EL 0m',
+          assignedExcavatorId: null,
+          assignedDumpId: inst.assignedDumpingNodeId ?? null,
+          routeId: inst.assignedRouteId ?? null,
+          payloadTonnes: 0,
+          capacityTonnes: inst.payloadTonnes || inst.bucketCapacityM3,
+          speedKmh: 0,
+          utilizationPct: inst.utilizationPct,
+          availabilityPct: inst.availabilityPct,
+          cycleTimeMin: 0,
+          fuelRateLph: inst.fuelConsumptionLph,
+          fuelPerTonne: 0,
+          engineHours: inst.engineHours,
+          vibrationMmS: vib,
+          coolantTempC: cool,
+          hydraulicTempC: 68,
+          oilConditionPct: oil,
+          healthScore: health,
+          maintenanceStatus: classifyMaintenanceStatus(health),
+          nextServiceHours: Math.max(0, 500 - (inst.engineHours % 500)),
+          operator: inst.operatorId || 'Unassigned',
+          material: 'high_grade_ore',
+          position: pos,
+          headingRad: 0,
+          routeProgress: 0,
+          shiftTonnes: 0,
+          utilizationHistory: [],
+          maintenanceHistory: [],
+        };
+      });
+    }
+
     const generated = generateFleet(config, haulageParams, routes, baseZones);
     const allocRouteList: string[] = [];
     if (appliedOptimized) {
@@ -584,6 +732,15 @@ export function MineProvider({ children }: { children: React.ReactNode }) {
 
       const overrideExId = truckOverrides[unit.id];
       let targetRoute = routes.find((r) => r.id === unit.routeId) ?? routes[0];
+      if (!targetRoute) {
+        return {
+          ...unit,
+          status: isHeld ? 'idle' : unit.status,
+          speedKmh: 0,
+          healthScore: health,
+          maintenanceStatus: maintStatus,
+        };
+      }
       if (overrideExId) {
         const rByEx = routes.find((r) => r.excavatorId === overrideExId);
         if (rByEx) targetRoute = rByEx;
@@ -605,9 +762,10 @@ export function MineProvider({ children }: { children: React.ReactNode }) {
         maintenanceStatus: maintStatus,
       };
     });
-  }, [config, haulageParams, routes, baseZones, appliedOptimized, optimization.allocations, truckOverrides, heldUnitIds]);
+  }, [activeProject, hasFullSimInputs, config, haulageParams, routes, baseZones, appliedOptimized, optimization.allocations, truckOverrides, heldUnitIds]);
 
   const zones = useMemo<OperationalZone[]>(() => {
+    if (baseZones.length === 0) return [];
     return baseZones.map((z) => {
       if (z.kind === 'loading') {
         const assigned = fleet.filter((u) => u.type === 'truck' && routes.find((r) => r.id === u.routeId)?.fromZoneId === z.id);
@@ -625,7 +783,7 @@ export function MineProvider({ children }: { children: React.ReactNode }) {
           : z.throughputTph;
         return {
           ...z,
-          assignedEquipmentCount: assigned.length + 1,
+          assignedEquipmentCount: assigned.length + (hasFullSimInputs ? 1 : 0),
           queueCount: queued,
           avgWaitMin: waitMin,
           throughputTph: tph,
@@ -634,7 +792,7 @@ export function MineProvider({ children }: { children: React.ReactNode }) {
       }
       if (z.kind === 'dumping' || z.kind === 'stockpile') {
         const assigned = fleet.filter((u) => u.type === 'truck' && u.assignedDumpId === z.id);
-        const avgWait = Number(Math.max(0.3, (assigned.length - 3) * 0.38).toFixed(1));
+        const avgWait = assigned.length > 0 ? Number(Math.max(0.3, (assigned.length - 3) * 0.38).toFixed(1)) : 0;
         return {
           ...z,
           assignedEquipmentCount: assigned.length,
@@ -646,42 +804,67 @@ export function MineProvider({ children }: { children: React.ReactNode }) {
       }
       return z;
     });
-  }, [baseZones, fleet, routes, optimization.allocations, appliedOptimized]);
+  }, [baseZones, fleet, routes, optimization.allocations, appliedOptimized, hasFullSimInputs]);
 
   const shiftProduction = useMemo(
-    () => generateShiftProduction(config, haulageParams, optimization),
-    [config, haulageParams, optimization],
+    () => (hasFullSimInputs && routes.length > 0 ? generateShiftProduction(config, haulageParams, optimization) : []),
+    [hasFullSimInputs, routes.length, config, haulageParams, optimization],
   );
 
   const cycleRecords = useMemo(
-    () => generateCycleRecords(fleet, routes, haulageParams, config),
-    [fleet, routes, haulageParams, config],
+    () => (hasFullSimInputs && routes.length > 0 && fleet.length > 0 ? generateCycleRecords(fleet, routes, haulageParams, config) : []),
+    [hasFullSimInputs, fleet, routes, haulageParams, config],
   );
 
   const predictiveForecast = useMemo(
-    () => generatePredictiveForecast(shiftProduction, optimization),
+    () => (shiftProduction.length > 0 ? generatePredictiveForecast(shiftProduction, optimization) : []),
     [shiftProduction, optimization],
   );
 
   const scenarioEvaluations = useMemo(
     () =>
-      scenarios.map((s) =>
-        evaluateScenario(s, haulageParams, config, routes, zones, optimization.baseline),
-      ),
-    [scenarios, haulageParams, config, routes, zones, optimization.baseline],
+      hasFullSimInputs && routes.length > 0 && zones.length > 0
+        ? scenarios.map((s) =>
+            evaluateScenario(s, haulageParams, config, routes, zones, optimization.baseline),
+          )
+        : [],
+    [hasFullSimInputs, scenarios, haulageParams, config, routes, zones, optimization.baseline],
   );
 
-  const rawBaselineSnapshot = useMemo(
-    () => computeSnapshot(fleet, shiftProduction, optimization, haulageParams, appliedOptimized),
-    [fleet, shiftProduction, optimization, haulageParams, appliedOptimized],
-  );
+  const rawBaselineSnapshot = useMemo<OperationalSnapshot>(() => {
+    if (!hasFullSimInputs || shiftProduction.length === 0) {
+      return {
+        totalMaterialMoved: 0,
+        plannedMaterialMoved: Math.round(haulageParams.targetTonnesPerHour * config.shiftHours),
+        tonnesPerHour: 0,
+        targetTonnesPerHour: haulageParams.targetTonnesPerHour,
+        activeExcavators: activeSimulation?.activeLoaderCount ?? 0,
+        totalExcavators: activeSimulation?.loaderCount ?? 0,
+        activeTrucks: activeSimulation?.activeTruckCount ?? 0,
+        totalTrucks: activeSimulation?.truckCount ?? 0,
+        fleetUtilizationPct: activeSimulation?.fleetUtilizationPct ?? 0,
+        avgCycleTimeMin: 0,
+        productionAchievementPct: 0,
+        fuelConsumptionLiters: Math.round((activeSimulation?.totalFuelLph ?? 0) * config.shiftHours),
+        fuelPerTonne: 0,
+        operationalAvailabilityPct: activeSimulation?.fleetAvailabilityPct ?? 0,
+        avgQueueWaitMin: 0,
+        costPerTonneUsd: 0,
+      };
+    }
+    return computeSnapshot(fleet, shiftProduction, optimization, haulageParams, appliedOptimized);
+  }, [hasFullSimInputs, activeSimulation, fleet, shiftProduction, optimization, haulageParams, config.shiftHours, appliedOptimized]);
 
   const baselineSnapshot = useMemo(
-    () => applyOperationalModifiersToSnapshot(rawBaselineSnapshot, false, 0, 0, 'clear', false, false),
-    [rawBaselineSnapshot],
+    () =>
+      hasFullSimInputs && shiftProduction.length > 0
+        ? applyOperationalModifiersToSnapshot(rawBaselineSnapshot, false, 0, 0, 'clear', false, false)
+        : rawBaselineSnapshot,
+    [hasFullSimInputs, shiftProduction.length, rawBaselineSnapshot],
   );
 
   const snapshot = useMemo(() => {
+    if (!hasFullSimInputs || shiftProduction.length === 0) return rawBaselineSnapshot;
     return applyOperationalModifiersToSnapshot(
       rawBaselineSnapshot,
       ahsMode,
@@ -691,10 +874,10 @@ export function MineProvider({ children }: { children: React.ReactNode }) {
       layers.trolleyRamp,
       tkphGovernorEnabled,
     );
-  }, [rawBaselineSnapshot, ahsMode, scheduledPms.length, heldUnitIds.length, weatherMode, layers.trolleyRamp, tkphGovernorEnabled]);
+  }, [hasFullSimInputs, shiftProduction.length, rawBaselineSnapshot, ahsMode, scheduledPms.length, heldUnitIds.length, weatherMode, layers.trolleyRamp, tkphGovernorEnabled]);
 
   const rawAlerts = useMemo(
-    () => generateAlerts(fleet, zones, routes, config),
+    () => (fleet.length > 0 && zones.length > 0 ? generateAlerts(fleet, zones, routes, config) : []),
     [fleet, zones, routes, config],
   );
 
@@ -712,9 +895,49 @@ export function MineProvider({ children }: { children: React.ReactNode }) {
     setLayers((prev) => ({ ...prev, [key]: !prev[key] }));
   }, []);
 
-  const updateConfig = useCallback((patch: Partial<MineConfig>) => {
-    setConfig((prev) => ({ ...prev, ...patch }));
-  }, []);
+  const updateConfig = useCallback(
+    (patch: Partial<MineConfig>) => {
+      setConfig((prev) => ({ ...prev, ...patch }));
+      if (activeProject) {
+        updateActiveProject((proj) => ({
+          ...proj,
+          metadata: {
+            ...proj.metadata,
+            name: patch.siteName ?? proj.metadata.name,
+            code: patch.pitCode ?? proj.metadata.code,
+            randomSeed: patch.randomSeed ?? proj.metadata.randomSeed,
+          },
+          pitGeometry: {
+            ...proj.pitGeometry,
+            benchCount: patch.benchCount ?? proj.pitGeometry.benchCount,
+            benchHeightM: patch.benchHeightM ?? proj.pitGeometry.benchHeightM,
+            pitRadiusM: patch.pitRadiusM ?? proj.pitGeometry.pitRadiusM,
+            rampGradePct: patch.rampGradePct ?? proj.pitGeometry.rampGradePct,
+          },
+          shifts: {
+            ...proj.shifts,
+            shiftDurationHours: patch.shiftHours ?? proj.shifts.shiftDurationHours,
+            operatingHoursPerDay: patch.operatingHoursPerDay ?? proj.shifts.operatingHoursPerDay,
+          },
+          costs: {
+            ...proj.costs,
+            fuelPricePerLiter: patch.fuelPriceUsd ?? proj.costs.fuelPricePerLiter,
+            oreRevenuePerTonne: patch.oreValuePerTonneUsd ?? proj.costs.oreRevenuePerTonne,
+            wasteHandlingCreditPerTonne: patch.overburdenCreditUsd ?? proj.costs.wasteHandlingCreditPerTonne,
+          },
+          safety: {
+            ...proj.safety,
+            vibrationWarnMmS: patch.vibrationWarningThreshold ?? proj.safety.vibrationWarnMmS,
+            vibrationCritMmS: patch.vibrationCriticalThreshold ?? proj.safety.vibrationCritMmS,
+            coolantWarnC: patch.coolantWarningThresholdC ?? proj.safety.coolantWarnC,
+            coolantCritC: patch.coolantCriticalThresholdC ?? proj.safety.coolantCritC,
+            oilWarnPct: patch.oilWarningThresholdPct ?? proj.safety.oilWarnPct,
+          },
+        }));
+      }
+    },
+    [activeProject, updateActiveProject],
+  );
 
   const resetConfig = useCallback(() => {
     setConfig(DEFAULT_MINE_CONFIG);
@@ -722,16 +945,39 @@ export function MineProvider({ children }: { children: React.ReactNode }) {
     logActivity('Config reset', 'config', 'All mine geometry and cost assumptions restored to defaults.');
   }, [pushToast, logActivity]);
 
-  const updateHaulageParams = useCallback((patch: Partial<HaulageParams>) => {
-    setHaulageParams((prev) => ({ ...prev, ...patch }));
-  }, []);
+  const updateHaulageParams = useCallback(
+    (patch: Partial<HaulageParams>) => {
+      setHaulageParams((prev) => ({ ...prev, ...patch }));
+      if (activeProject) {
+        updateActiveProject((proj) => ({
+          ...proj,
+          production: {
+            ...proj.production,
+            defaultHaulDistanceKm: patch.haulDistanceKm ?? proj.production.defaultHaulDistanceKm,
+            loadingTimeMin: patch.loadingTimeMin ?? proj.production.loadingTimeMin,
+            dumpingTimeMin: patch.dumpingTimeMin ?? proj.production.dumpingTimeMin,
+            loadedSpeedKmh: patch.travelSpeedLoadedKmh ?? proj.production.loadedSpeedKmh,
+            emptySpeedKmh: patch.travelSpeedEmptyKmh ?? proj.production.emptySpeedKmh,
+            targetTonnesPerHour: patch.targetTonnesPerHour ?? proj.production.targetTonnesPerHour,
+            roadRollingResistancePct: patch.roadRollingResistancePct ?? proj.production.roadRollingResistancePct,
+            payloadLimitPct: patch.payloadLimitPct ?? proj.production.payloadLimitPct,
+          },
+          costs: {
+            ...proj.costs,
+            fuelPricePerLiter: patch.fuelCostPerLiter ?? proj.costs.fuelPricePerLiter,
+          },
+        }));
+      }
+    },
+    [activeProject, updateActiveProject],
+  );
 
   const resetHaulageParams = useCallback(() => {
-    setHaulageParams(DEFAULT_HAULAGE_PARAMS);
+    setHaulageParams(activeProject ? projectToHaulageParams(activeProject) : DEFAULT_HAULAGE_PARAMS);
     setAppliedOptimized(false);
     setTruckOverrides({});
-    pushToast('info', 'Haulage parameters reset', 'Restored default fleet size and cycle parameters.');
-  }, [pushToast]);
+    pushToast('info', 'Haulage parameters reset', 'Restored project fleet size and cycle parameters.');
+  }, [activeProject, pushToast]);
 
   const resetSavedWorkspace = useCallback(() => {
     clearAllStored();

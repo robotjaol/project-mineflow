@@ -14,6 +14,8 @@ import {
 } from 'recharts';
 import { Award, Layers, Scale } from 'lucide-react';
 import { useMine } from '../../context/MineContext';
+import { useProject } from '../../context/ProjectContext';
+import { formatKiloMass, formatMass, formatMassRate, METRIC_UNITS } from '../../domain/units';
 import { MATERIAL_LABELS } from '../../simulation/engine';
 import {
   computeBlastInventory,
@@ -35,6 +37,8 @@ type ProductionTab = 'mix' | 'reconciliation' | 'blast';
 
 export function ProductionModule() {
   const { shiftProduction, fleet, optimization, config } = useMine();
+  const { activeProject } = useProject();
+  const units = activeProject?.units ?? METRIC_UNITS;
   const [shiftView, setShiftView] = useState<'all' | 'Day' | 'Night'>('all');
   const [tab, setTab] = useState<ProductionTab>('mix');
 
@@ -143,14 +147,24 @@ export function ProductionModule() {
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <KpiCard
               label="Total moved"
-              value={(totals.actual / 1000).toFixed(1)}
-              unit="kt"
+              value={formatKiloMass(totals.actual, units, 1).split(' ')[0]}
+              unit={units.massUnit === 't' ? 'kt' : 'kst'}
               delta={`${((totals.actual / Math.max(1, totals.planned)) * 100).toFixed(1)}%`}
               deltaTone="positive"
-              context={`Plan ${(totals.planned / 1000).toFixed(1)} kt`}
+              context={`Plan ${formatKiloMass(totals.planned, units, 1)}`}
             />
-            <KpiCard label="Mean rate" value={totals.tph.toLocaleString()} unit="t/h" context="Operating hour average" />
-            <KpiCard label="Overburden" value={(totals.ob / 1000).toFixed(1)} unit="kt" context={`${((totals.ob / Math.max(1, totals.actual)) * 100).toFixed(0)}% of volume`} />
+            <KpiCard
+              label="Mean rate"
+              value={formatMassRate(totals.tph, units).split(' ')[0]}
+              unit={units.massUnit === 't' ? 't/h' : 'st/h'}
+              context="Operating hour average"
+            />
+            <KpiCard
+              label="Overburden"
+              value={formatKiloMass(totals.ob, units, 1).split(' ')[0]}
+              unit={units.massUnit === 't' ? 'kt' : 'kst'}
+              context={`${((totals.ob / Math.max(1, totals.actual)) * 100).toFixed(0)}% of volume`}
+            />
             <KpiCard label="Survey achievement" value={`${reconciliation.achievementPct.toFixed(1)}%`} deltaTone={reconciliation.achievementPct >= 96 ? 'positive' : 'warning'} context={`${reconciliation.surveyAcceptedBcm.toLocaleString()} BCM paid`} />
           </div>
 
@@ -197,7 +211,7 @@ export function ProductionModule() {
                   <div key={m.name} className="flex items-center justify-between py-2.5 text-[12.5px]">
                     <span className="text-[#1D1D1F] font-medium">{m.name}</span>
                     <span className="font-mono tabular-nums text-[#6E6E73]">
-                      {m.tonnes.toLocaleString()} t
+                      {formatMass(m.tonnes, units, 0)}
                     </span>
                   </div>
                 ))}
@@ -214,7 +228,7 @@ export function ProductionModule() {
                       <div className="text-[11px] text-[#86868B]">{d.material}</div>
                     </div>
                     <span className="font-mono tabular-nums text-[#1D1D1F] shrink-0">
-                      {d.tph.toLocaleString()} t/h
+                      {formatMassRate(d.tph, units)}
                     </span>
                   </div>
                 ))}

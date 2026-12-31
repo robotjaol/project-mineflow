@@ -15,6 +15,7 @@ import {
   Fuel,
   Hand,
   Layers,
+  MapPin,
   Moon,
   Pause,
   Play,
@@ -31,6 +32,15 @@ import {
   Zap,
 } from 'lucide-react';
 import { useMine } from '../../context/MineContext';
+import { useProject } from '../../context/ProjectContext';
+import {
+  formatFuelRate,
+  formatMass,
+  formatMassRate,
+  formatShortLength,
+  formatSpeed,
+  METRIC_UNITS,
+} from '../../domain/units';
 import { MATERIAL_LABELS, STATUS_LABELS } from '../../simulation/engine';
 import {
   HAZARD_PRESETS,
@@ -151,9 +161,18 @@ export function DigitalTwinView() {
     appliedOptimized,
     setActiveModule,
   } = useMine();
+  const { activeProject, updateActiveProject, isSharedReadOnly } = useProject();
+  const units = activeProject?.units ?? METRIC_UNITS;
+  const isBlankSandbox = Boolean(
+    activeProject &&
+      activeProject.fleet.length === 0 &&
+      activeProject.routes.length === 0 &&
+      activeProject.spatialNodes.length === 0,
+  );
 
   const [dockExpanded, setDockExpanded] = useState(true);
   const [dragMode, setDragMode] = useState<'orbit' | 'pan'>('orbit');
+  const [placementMode, setPlacementMode] = useState(false);
   const [activePopover, setActivePopover] = useState<
     'playback' | 'environment' | 'camera' | 'layers' | 'fleet' | 'events' | 'radio' | 'graphics' | null
   >(null);
@@ -213,6 +232,7 @@ export function DigitalTwinView() {
     <div className="relative w-full h-full bg-[#161618] text-[#EDF2F7] overflow-hidden select-none">
       {/* Unobstructed full-bleed 3D WebGL viewport */}
       <MineScene3D
+        key={`${activeProject?.metadata.id ?? 'default'}-${isBlankSandbox ? 'blank' : 'site'}`}
         fleet={fleet}
         routes={routes}
         zones={zones}
@@ -242,17 +262,44 @@ export function DigitalTwinView() {
         onSimTick={(dm) => setSimTimeMinutes((simTimeMinutes + dm) % 720)}
         dragMode={dragMode}
         onReleaseCameraMode={() => setCameraMode('orbit')}
+        boundaryVertices={activeProject?.siteBoundary.vertices}
+        customNodes={activeProject?.spatialNodes}
+        isBlankSandbox={isBlankSandbox}
+        placementMode={placementMode && !isSharedReadOnly}
+        onPlaceNode={(pt) => {
+          if (isSharedReadOnly || !activeProject) return;
+          updateActiveProject((prev) => {
+            const idx = prev.spatialNodes.length + 1;
+            const nodeId = `N-${Date.now().toString(36).slice(-4)}-${idx}`;
+            return {
+              ...prev,
+              spatialNodes: [
+                ...prev.spatialNodes,
+                {
+                  id: nodeId,
+                  name: `Node ${idx}`,
+                  kind: idx === 1 ? 'pit' : idx === 2 ? 'processing_facility' : 'loading_point',
+                  x: pt.x,
+                  y: pt.y,
+                  elevationM: pt.elevationM,
+                  radiusM: 18,
+                },
+              ],
+            };
+          });
+          setPlacementMode(false);
+        }}
       />
 
       {/* Minimal Top-Left Workspace Title */}
       <div className="pointer-events-none absolute top-4 left-4 z-10 flex flex-col gap-1.5 max-w-[calc(100vw-2rem)]">
         <div className="inline-flex flex-wrap items-center gap-2 bg-[#1C1C1E]/95 border border-[#3A3A3C] rounded-[8px] px-3 py-1.5 pointer-events-auto">
           <span className="text-[12.5px] font-semibold tracking-[-0.01em] text-[#EDF2F7] whitespace-nowrap">
-            3D Mine Digital Twin
+            {isBlankSandbox ? '3D Blank Site Sandbox' : '3D Mine Digital Twin'}
           </span>
           <span className="text-[#4B5866]" aria-hidden="true">·</span>
           <span className="text-[11.5px] font-mono tabular-nums text-[#A8B3BF] whitespace-nowrap">
-            {snapshot.tonnesPerHour.toLocaleString()} t/h
+            {formatMassRate(snapshot.tonnesPerHour, units)}
           </span>
           <span className="text-[#4B5866] hidden sm:inline" aria-hidden="true">·</span>
           <span className="text-[11.5px] font-mono text-[#93C5FD] hidden sm:inline whitespace-nowrap">
@@ -309,8 +356,24 @@ export function DigitalTwinView() {
           )}
         </div>
         <div className="w-fit px-2 py-0.5 rounded-[5px] bg-[#0B1117]/60 backdrop-blur-md text-[11px] font-mono text-[#D2D2D7] hidden sm:block">
-          {dragMode === 'pan' ? 'Drag pan · Right-drag orbit' : 'Drag orbit · Right-drag pan'} · Scroll to cursor · Dbl-click focus · WASD
+          {placementMode
+            ? 'Click terrain to place a spatial node · Press Pin icon again to cancel'
+            : isBlankSandbox
+              ? 'Clean survey grid ready · Place nodes in 3D or configure site in Project Studio'
+              : `${dragMode === 'pan' ? 'Drag pan · Right-drag orbit' : 'Drag orbit · Right-drag pan'} · Scroll to cursor · Dbl-click focus · WASD`}
         </div>
+        {isBlankSandbox && (
+          <div className="pointer-events-auto w-fit max-w-[360px] rounded-[8px] bg-[#1C1C1E]/92 border border-[#38BDF8]/40 px-3 py-2 text-[11.5px] text-[#E2E8F0] shadow-lg flex items-center gap-2.5">
+            <span>Empty site canvas. Use the Pin tool below to drop nodes directly in 3D, or open Project Studio.</span>
+            <button
+              type="button"
+              onClick={() => setActiveModule('config')}
+              className="shrink-0 px-2 py-1 rounded-[5px] bg-[#0071E3] text-white text-[11px] font-medium hover:bg-[#0066CC] cursor-pointer"
+            >
+              Studio
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Compact Ore Grade Block Model Cutoff Control (muted earth-to-gold gradient) */}
@@ -422,13 +485,13 @@ export function DigitalTwinView() {
                     <div>
                       <div className="text-[10.5px] text-[#7C8997]">Payload</div>
                       <div className="font-mono tabular-nums text-[#EDF2F7] mt-0.5">
-                        {selectedUnit.payloadTonnes} / {selectedUnit.capacityTonnes} t
+                        {formatMass(selectedUnit.payloadTonnes, units, 0)} / {formatMass(selectedUnit.capacityTonnes, units, 0)}
                       </div>
                     </div>
                     <div>
                       <div className="text-[10.5px] text-[#7C8997]">Speed</div>
                       <div className="font-mono tabular-nums text-[#EDF2F7] mt-0.5">
-                        {selectedUnit.speedKmh.toFixed(1)} km/h
+                        {formatSpeed(selectedUnit.speedKmh, units, 1)}
                       </div>
                     </div>
                     <div>
@@ -446,7 +509,7 @@ export function DigitalTwinView() {
                     <div>
                       <div className="text-[10.5px] text-[#7C8997]">Fuel Rate</div>
                       <div className="font-mono tabular-nums text-[#EDF2F7] mt-0.5">
-                        {selectedUnit.fuelRateLph.toFixed(1)} L/h
+                        {formatFuelRate(selectedUnit.fuelRateLph, units, 1)}
                       </div>
                     </div>
                     <div>
@@ -604,7 +667,7 @@ export function DigitalTwinView() {
                     <div>
                       <div className="text-[10.5px] text-[#7C8997]">Throughput</div>
                       <div className="font-mono tabular-nums text-[#EDF2F7]">
-                        {selectedZone.throughputTph.toLocaleString()} t/h
+                        {formatMassRate(selectedZone.throughputTph, units)}
                       </div>
                     </div>
                     <div>
@@ -654,7 +717,7 @@ export function DigitalTwinView() {
                   <div className="grid grid-cols-2 gap-x-3 gap-y-2">
                     <div>
                       <div className="text-[10.5px] text-[#7C8997]">Length</div>
-                      <div className="font-mono text-[#EDF2F7]">{selectedSegment.lengthM} m</div>
+                      <div className="font-mono text-[#EDF2F7]">{formatShortLength(selectedSegment.lengthM, units, 0)}</div>
                     </div>
                     <div>
                       <div className="text-[10.5px] text-[#7C8997]">Grade</div>
@@ -675,12 +738,14 @@ export function DigitalTwinView() {
                     <div>
                       <div className="text-[10.5px] text-[#7C8997]">Effective Speed Cap</div>
                       <div className={`font-mono ${selectedSegHazard || weatherMode !== 'clear' ? 'text-[#FBBF24]' : 'text-[#EDF2F7]'}`}>
-                        {Math.round(
+                        {formatSpeed(
                           Math.min(
                             selectedSegment.speedLimitKmh,
                             selectedSegHazard ? selectedSegHazard.speedCapKmh : selectedSegment.speedLimitKmh,
                           ) * weatherMeta.speedMultiplier,
-                        )} km/h
+                          units,
+                          0,
+                        )}
                       </div>
                     </div>
                     <div>
@@ -740,7 +805,7 @@ export function DigitalTwinView() {
                           >
                             <div className="font-medium leading-tight">{preset.label}</div>
                             <div className="text-[10px] font-mono text-[#86868B] mt-0.5">
-                              Cap {preset.speedCapKmh} km/h
+                              Cap {formatSpeed(preset.speedCapKmh, units, 0)}
                             </div>
                           </button>
                         );
@@ -1387,8 +1452,8 @@ export function DigitalTwinView() {
         )}
       </AnimatePresence>
 
-      {/* Minimal Apple-Style Floating Frosted Dock (zero scrollbar) */}
-      <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-30">
+      {/* Minimal Apple-Style Floating Frosted Dock (mobile-safe, zero scrollbar) */}
+      <div className="absolute bottom-[72px] md:bottom-4 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100vw-1rem)]">
         {!dockExpanded ? (
           <motion.button
             type="button"
@@ -1404,7 +1469,7 @@ export function DigitalTwinView() {
         ) : (
           <div
             data-testid="twin-control-dock"
-            className="flex items-center gap-1 bg-[#161D26]/82 backdrop-blur-xl border border-white/[0.12] rounded-full px-2 py-1.5 shadow-[0_14px_40px_rgba(0,0,0,0.48)]"
+            className="flex flex-nowrap justify-center items-center gap-0.5 sm:gap-1 bg-[#161D26]/86 backdrop-blur-xl border border-white/[0.12] rounded-full px-1.5 sm:px-2 py-1 sm:py-1.5 shadow-[0_14px_40px_rgba(0,0,0,0.48)]"
           >
             {/* Primary Play / Pause */}
             <button
@@ -1412,7 +1477,7 @@ export function DigitalTwinView() {
               onClick={() => setIsPlaying(!isPlaying)}
               aria-label={isPlaying ? 'Pause simulation' : 'Play simulation'}
               title={isPlaying ? 'Pause simulation' : 'Play simulation'}
-              className="w-8 h-8 flex items-center justify-center rounded-full bg-[#0071E3] hover:bg-[#3B82F6] text-white cursor-pointer transition-colors shrink-0"
+              className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-full bg-[#0071E3] hover:bg-[#3B82F6] text-white cursor-pointer transition-colors shrink-0"
             >
               {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 translate-x-[0.5px]" />}
             </button>
@@ -1424,7 +1489,7 @@ export function DigitalTwinView() {
               data-testid="dock-playback-btn"
               aria-expanded={activePopover === 'playback'}
               title="Playback speed, clock, and reset"
-              className={`h-8 px-2.5 rounded-full font-mono text-[11px] font-medium tabular-nums cursor-pointer transition-colors shrink-0 ${
+              className={`h-7 sm:h-8 px-1.5 sm:px-2.5 rounded-full font-mono text-[10.5px] sm:text-[11px] font-medium tabular-nums cursor-pointer transition-colors shrink-0 ${
                 activePopover === 'playback'
                   ? 'bg-white/[0.16] text-white'
                   : 'text-[#D2D2D7] hover:bg-white/[0.08] hover:text-white'
@@ -1433,7 +1498,7 @@ export function DigitalTwinView() {
               {simSpeed}×
             </button>
 
-            <div className="w-px h-5 bg-white/[0.10] mx-0.5 shrink-0" aria-hidden="true" />
+            <div className="hidden sm:block w-px h-5 bg-white/[0.10] mx-0.5 shrink-0" aria-hidden="true" />
 
             {/* Environment (Lighting + Weather) */}
             <button
@@ -1443,13 +1508,13 @@ export function DigitalTwinView() {
               aria-expanded={activePopover === 'environment'}
               aria-label="Environment settings"
               title={`Environment (${activeLightingOption.label} · ${weatherMeta.label})`}
-              className={`relative w-9 h-8 flex items-center justify-center rounded-full cursor-pointer transition-colors shrink-0 ${
+              className={`relative w-7 h-7 sm:w-9 sm:h-8 flex items-center justify-center rounded-full cursor-pointer transition-colors shrink-0 ${
                 activePopover === 'environment'
                   ? 'bg-white/[0.16] text-white'
                   : 'text-[#D2D2D7] hover:bg-white/[0.08] hover:text-white'
               }`}
             >
-              <ActiveLightingIcon className="w-4 h-4" />
+              <ActiveLightingIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               {weatherMode !== 'clear' && (
                 <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[#38BDF8]" aria-hidden="true" />
               )}
@@ -1463,31 +1528,53 @@ export function DigitalTwinView() {
               aria-expanded={activePopover === 'camera'}
               aria-label="Camera viewpoints"
               title={`Camera (${activeCameraLabel})`}
-              className={`w-9 h-8 flex items-center justify-center rounded-full cursor-pointer transition-colors shrink-0 ${
+              className={`w-7 h-7 sm:w-9 sm:h-8 flex items-center justify-center rounded-full cursor-pointer transition-colors shrink-0 ${
                 activePopover === 'camera'
                   ? 'bg-white/[0.16] text-white'
                   : 'text-[#D2D2D7] hover:bg-white/[0.08] hover:text-white'
               }`}
             >
-              <Camera className="w-4 h-4" />
+              <Camera className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </button>
 
             {/* Quick Pan / Free-Move Toggle (trackpad friendly) */}
             <button
               type="button"
-              onClick={() => setDragMode((m) => (m === 'pan' ? 'orbit' : 'pan'))}
+              onClick={() => {
+                setPlacementMode(false);
+                setDragMode((m) => (m === 'pan' ? 'orbit' : 'pan'));
+              }}
               data-testid="dock-pan-btn"
               aria-pressed={dragMode === 'pan'}
               aria-label={dragMode === 'pan' ? 'Switch left-drag to orbit' : 'Switch left-drag to free pan'}
               title={dragMode === 'pan' ? 'Free Pan active (click for Orbit)' : 'Free Pan mode (left-drag glides anywhere)'}
-              className={`w-9 h-8 flex items-center justify-center rounded-full cursor-pointer transition-colors shrink-0 ${
-                dragMode === 'pan'
+              className={`w-7 h-7 sm:w-9 sm:h-8 flex items-center justify-center rounded-full cursor-pointer transition-colors shrink-0 ${
+                dragMode === 'pan' && !placementMode
                   ? 'bg-[#0071E3] text-white'
                   : 'text-[#D2D2D7] hover:bg-white/[0.08] hover:text-white'
               }`}
             >
-              <Hand className="w-4 h-4" />
+              <Hand className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </button>
+
+            {/* Live Click-to-Place Spatial Node Tool */}
+            {!isSharedReadOnly && activeProject && (
+              <button
+                type="button"
+                onClick={() => setPlacementMode((p) => !p)}
+                data-testid="dock-place-node-btn"
+                aria-pressed={placementMode}
+                aria-label={placementMode ? 'Cancel 3D node placement' : 'Place spatial node in 3D'}
+                title={placementMode ? 'Click terrain to place node' : 'Place spatial node directly on terrain'}
+                className={`w-7 h-7 sm:w-9 sm:h-8 flex items-center justify-center rounded-full cursor-pointer transition-colors shrink-0 ${
+                  placementMode
+                    ? 'bg-[#10B981] text-white'
+                    : 'text-[#D2D2D7] hover:bg-white/[0.08] hover:text-white'
+                }`}
+              >
+                <MapPin className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              </button>
+            )}
 
             {/* Layers & Overlays (includes Labels, Ore Blocks, Trolley Ramp) */}
             <button
@@ -1497,7 +1584,7 @@ export function DigitalTwinView() {
               aria-expanded={activePopover === 'layers'}
               aria-label="Layers and overlays"
               title={`Layers & Overlays (${activeLayerCount} active)`}
-              className={`relative inline-flex items-center justify-center gap-1 h-8 px-2.5 rounded-full cursor-pointer transition-colors shrink-0 ${
+              className={`relative inline-flex items-center justify-center gap-0.5 sm:gap-1 h-7 sm:h-8 px-1.5 sm:px-2.5 rounded-full cursor-pointer transition-colors shrink-0 ${
                 activePopover === 'layers'
                   ? 'bg-white/[0.16] text-white'
                   : layers.trolleyRamp || layers.blockModel
@@ -1505,11 +1592,11 @@ export function DigitalTwinView() {
                     : 'text-[#D2D2D7] hover:bg-white/[0.08] hover:text-white'
               }`}
             >
-              <Layers className="w-4 h-4" />
-              <span className="text-[11px] font-mono tabular-nums">{activeLayerCount}</span>
+              <Layers className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              <span className="text-[10px] sm:text-[11px] font-mono tabular-nums">{activeLayerCount}</span>
             </button>
 
-            <div className="w-px h-5 bg-white/[0.10] mx-0.5 shrink-0" aria-hidden="true" />
+            <div className="hidden sm:block w-px h-5 bg-white/[0.10] mx-0.5 shrink-0" aria-hidden="true" />
 
             {/* Fleet Units */}
             <button
@@ -1519,13 +1606,13 @@ export function DigitalTwinView() {
               aria-expanded={activePopover === 'fleet'}
               aria-label="Equipment fleet"
               title="Select equipment unit"
-              className={`w-9 h-8 flex items-center justify-center rounded-full cursor-pointer transition-colors shrink-0 ${
+              className={`w-7 h-7 sm:w-9 sm:h-8 flex items-center justify-center rounded-full cursor-pointer transition-colors shrink-0 ${
                 activePopover === 'fleet'
                   ? 'bg-white/[0.16] text-white'
                   : 'text-[#D2D2D7] hover:bg-white/[0.08] hover:text-white'
               }`}
             >
-              <Truck className="w-4 h-4" />
+              <Truck className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </button>
 
             {/* Live Events & Hazard Injector */}
@@ -1536,13 +1623,13 @@ export function DigitalTwinView() {
               aria-expanded={activePopover === 'events'}
               aria-label="Live simulation events"
               title="Live events and hazard injector"
-              className={`relative w-9 h-8 flex items-center justify-center rounded-full cursor-pointer transition-colors shrink-0 ${
+              className={`relative w-7 h-7 sm:w-9 sm:h-8 flex items-center justify-center rounded-full cursor-pointer transition-colors shrink-0 ${
                 activePopover === 'events'
                   ? 'bg-white/[0.16] text-white'
                   : 'text-[#D2D2D7] hover:bg-white/[0.08] hover:text-white'
               }`}
             >
-              <Activity className="w-4 h-4" />
+              <Activity className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               {criticalEventCount > 0 && (
                 <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[#F59E0B]" aria-hidden="true" />
               )}
@@ -1556,16 +1643,16 @@ export function DigitalTwinView() {
               aria-expanded={activePopover === 'graphics' || activePopover === 'radio'}
               aria-label="Display settings and radio log"
               title="Rendering quality & dispatch radio log"
-              className={`w-9 h-8 flex items-center justify-center rounded-full cursor-pointer transition-colors shrink-0 ${
+              className={`w-7 h-7 sm:w-9 sm:h-8 flex items-center justify-center rounded-full cursor-pointer transition-colors shrink-0 ${
                 activePopover === 'graphics' || activePopover === 'radio'
                   ? 'bg-white/[0.16] text-white'
                   : 'text-[#D2D2D7] hover:bg-white/[0.08] hover:text-white'
               }`}
             >
-              <SlidersHorizontal className="w-4 h-4" />
+              <SlidersHorizontal className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </button>
 
-            <div className="w-px h-5 bg-white/[0.10] mx-0.5 shrink-0" aria-hidden="true" />
+            <div className="hidden sm:block w-px h-5 bg-white/[0.10] mx-0.5 shrink-0" aria-hidden="true" />
 
             {/* Collapse Dock */}
             <button
@@ -1576,7 +1663,7 @@ export function DigitalTwinView() {
               }}
               aria-label="Hide Controls"
               title="Collapse dock"
-              className="w-7 h-8 flex items-center justify-center rounded-full text-[#94A3B8] hover:text-white hover:bg-white/[0.08] cursor-pointer transition-colors shrink-0"
+              className="w-6 h-7 sm:w-7 sm:h-8 flex items-center justify-center rounded-full text-[#94A3B8] hover:text-white hover:bg-white/[0.08] cursor-pointer transition-colors shrink-0"
             >
               <ChevronDown className="w-3.5 h-3.5" />
             </button>

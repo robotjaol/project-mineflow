@@ -10,7 +10,7 @@
   <img alt="Three.js" src="https://img.shields.io/badge/Three.js-WebGL2-161618?logo=three.js&logoColor=white" />
   <img alt="Vite" src="https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white" />
   <img alt="Tailwind CSS" src="https://img.shields.io/badge/Tailwind_CSS-v4-06B6D4?logo=tailwindcss&logoColor=white" />
-  <img alt="Unit Tests" src="https://img.shields.io/badge/Tests-37%20Passing-15803D" />
+  <img alt="Unit Tests" src="https://img.shields.io/badge/Tests-45%20Passing-15803D" />
 </p>
 
 <p align="center">
@@ -72,6 +72,14 @@ Reorganized into four Apple-inspired collapsible categories (**Site & Pit Geomet
 ---
 
 ## Key Features
+
+### 0. Modular Multi-Project Platform & Project Studio
+- **Dual Initialization Paths:** Enter through a calm **Project Launcher** supporting **Build from Scratch** (zero hidden demo fleet, routes, or sample coordinates) or **Start from Template** across 7 editable, clearly labeled illustrative starter templates (**Open-Pit Coal**, **Open-Pit Nickel**, **Open-Pit Copper**, **Quarry Operations**, **Small-Scale Mining**, **Large-Scale Mining**, **Custom Fleet Simulation**).
+- **19 Independent Domain Modules:** Toggle modules inside the 5-step **Setup Wizard** or **Project Studio** with automatic dependency resolution, required-module protection, and live filtering of the left navigation rail.
+- **Interactive Spatial Workspace & GeoJSON:** Draw lease boundary polygons (auto-calculating area), place typed spatial nodes (`loading_point`, `dumping_area`, `waste_facility`, `stockpile`, `processing_facility`, `workshop`, `fuel_station`, `maintenance_zone`, `drainage`), link haul routes with distance/grade/RR, and import/export GeoJSON.
+- **Heterogeneous Fleet & Custom Equipment Library:** Configure mixed fleets from 14 multi-manufacturer illustrative reference specs (Caterpillar, Komatsu, Hitachi, Liebherr, Volvo, Epiroc, Metso) or author custom equipment specs, editing per-unit payloads, fuel burn, availability, utilization, speed, cost, and route assignments.
+- **Isolated Multi-Project State, Versioning & Portability:** Local schema v2 (`mineflow_projects_v2`) supports autosave, legacy config migration, per-project undo/redo, version snapshots with restore, project duplication, save-as-custom-template, and validated JSON import/export.
+- **Provenance & Readiness Diagnostics:** Live readiness assessment distinguishes required vs. recommended vs. optional setup gaps without blocking project creation, and simulation outputs distinguish `measured`, `assumed`, `calculated`, and `simulated` states (handling zero equipment/routes cleanly with zero `NaN`).
 
 ### 1. High-Detail 3D Open-Pit Digital Twin
 - **Procedural PBR environment & atmospheric sky dome:** Multi-scale procedural albedo/bump/roughness maps, dynamic Rayleigh/Mie sky scattering across **Day**, **Dusk**, and **Night** modes, weather controls (**Clear**, **Overcast**, **Rain**, **Storm**), animated dewatering sump pond water, and perimeter boulders.

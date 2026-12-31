@@ -20,15 +20,26 @@ import { PredictiveModule } from './components/modules/PredictiveModule';
 import { ProductionModule } from './components/modules/ProductionModule';
 import { QueueBottleneckModule } from './components/modules/QueueBottleneckModule';
 import { ScenarioSimulationModule } from './components/modules/ScenarioSimulationModule';
+import { ProjectLauncher } from './components/project/ProjectLauncher';
+import { ProjectSetupWizard } from './components/project/ProjectSetupWizard';
 import { DigitalTwinView } from './components/twin/DigitalTwinView';
 import { BrandLoader } from './components/ui/BrandLoader';
 import { ModuleSkeleton } from './components/ui/ModuleSkeleton';
 import { MineProvider, useMine } from './context/MineContext';
+import { ProjectProvider, useProject } from './context/ProjectContext';
+import { isWorkspaceRouteEnabled } from './domain/modules';
 
 function ModuleRouter() {
-  const { activeModule } = useMine();
+  const { activeModule, setActiveModule } = useMine();
+  const { activeProject } = useProject();
   const [transitioning, setTransitioning] = useState(false);
   const firstMountRef = useRef(true);
+
+  useEffect(() => {
+    if (activeProject && !isWorkspaceRouteEnabled(activeModule, activeProject.modules)) {
+      setActiveModule('overview');
+    }
+  }, [activeModule, activeProject, setActiveModule]);
 
   useEffect(() => {
     if (firstMountRef.current) {
@@ -36,7 +47,7 @@ function ModuleRouter() {
       return;
     }
     setTransitioning(true);
-    const t = window.setTimeout(() => setTransitioning(false), 210);
+    const t = window.setTimeout(() => setTransitioning(false), 180);
     return () => window.clearTimeout(t);
   }, [activeModule]);
 
@@ -81,18 +92,33 @@ function ModuleRouter() {
   }
 }
 
-export default function App() {
+function AppContent() {
+  const { screenMode } = useProject();
   const [showLoader, setShowLoader] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return !window.location.search.includes('autostart=1');
   });
 
   return (
-    <MineProvider>
+    <>
       {showLoader && <BrandLoader onDone={() => setShowLoader(false)} />}
-      <AppShell>
-        <ModuleRouter />
-      </AppShell>
-    </MineProvider>
+      {screenMode === 'launcher' && <ProjectLauncher />}
+      {screenMode === 'wizard' && <ProjectSetupWizard />}
+      {screenMode === 'workspace' && (
+        <AppShell>
+          <ModuleRouter />
+        </AppShell>
+      )}
+    </>
+  );
+}
+
+export default function App() {
+  return (
+    <ProjectProvider>
+      <MineProvider>
+        <AppContent />
+      </MineProvider>
+    </ProjectProvider>
   );
 }

@@ -11,10 +11,14 @@ import {
   YAxis,
 } from 'recharts';
 import { useMine } from '../../context/MineContext';
+import { useProject } from '../../context/ProjectContext';
+import { formatMassRate, METRIC_UNITS } from '../../domain/units';
 import { Card, KpiCard, PageHeader, SectionHeader, StatusText } from '../ui/Primitives';
 
 export function PredictiveModule() {
   const { predictiveForecast, fleet } = useMine();
+  const { activeProject } = useProject();
+  const units = activeProject?.units ?? METRIC_UNITS;
 
   const futureOnly = predictiveForecast.filter((p) => p.historical === undefined);
   const next6hAvg = Math.round(
@@ -53,7 +57,12 @@ export function PredictiveModule() {
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <KpiCard label="Forecast avg (next 6h)" value={next6hAvg.toLocaleString()} unit="t/h" context="Rolling regression output" />
+        <KpiCard
+          label="Forecast avg (next 6h)"
+          value={formatMassRate(next6hAvg, units).split(' ')[0]}
+          unit={units.massUnit === 't' ? 't/h' : 'st/h'}
+          context="Rolling regression output"
+        />
         <KpiCard label="Peak congestion risk" value={peakRisk} unit="%" deltaTone={peakRisk >= 60 ? 'warning' : 'neutral'} context="Shovel & crusher queue prob." />
         <KpiCard label="Units at watch risk" value={downtimeRisk.filter((d) => d.riskPct >= 30).length} context="Heuristic health threshold" />
         <KpiCard label="Model horizon" value="6" unit="hours" context="90% confidence envelope" />

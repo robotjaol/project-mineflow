@@ -11,6 +11,8 @@ import {
 } from 'recharts';
 import { ChevronDown, ChevronRight, MapPin } from 'lucide-react';
 import { useMine } from '../../context/MineContext';
+import { useProject } from '../../context/ProjectContext';
+import { formatFuelRate, formatMass, METRIC_UNITS } from '../../domain/units';
 import { STATUS_LABELS, downloadTextFile, serializeToCsv } from '../../simulation/engine';
 import type { EquipmentStatus, EquipmentType, EquipmentUnit } from '../../types/mine';
 import { DataTable } from '../ui/DataTable';
@@ -25,6 +27,8 @@ export function FleetModule() {
     reassignTruck,
     pushToast,
   } = useMine();
+  const { activeProject } = useProject();
+  const units = activeProject?.units ?? METRIC_UNITS;
 
   const [typeFilter, setTypeFilter] = useState<'all' | EquipmentType>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'operating' | 'queued' | 'maintenance'>('all');
@@ -113,9 +117,9 @@ export function FleetModule() {
       },
       {
         accessorKey: 'payloadTonnes',
-        header: 'Payload (t)',
+        header: `Payload (${units.massUnit})`,
         meta: { align: 'right' },
-        cell: ({ row }) => (row.original.payloadTonnes > 0 ? `${row.original.payloadTonnes} t` : '-'),
+        cell: ({ row }) => (row.original.payloadTonnes > 0 ? formatMass(row.original.payloadTonnes, units, 0) : '-'),
       },
       {
         accessorKey: 'utilizationPct',
@@ -143,7 +147,7 @@ export function FleetModule() {
         },
       },
     ],
-    [],
+    [units],
   );
 
   const handleExport = () => {
@@ -170,6 +174,29 @@ export function FleetModule() {
     downloadTextFile('mineflow-fleet-status.csv', csv);
     pushToast('success', 'CSV exported', `${filteredFleet.length} equipment rows downloaded.`);
   };
+
+  if (fleet.length === 0) {
+    return (
+      <div className="space-y-5 max-w-[920px]">
+        <PageHeader
+          meta="Fleet Dispatch · Empty Fleet"
+          title="Fleet Management"
+          subtitle="No equipment instances have been configured for this project yet."
+          actions={
+            <Button variant="primary" onClick={() => setActiveModule('config')}>
+              Add Equipment in Studio
+            </Button>
+          }
+        />
+        <div className="rounded-[12px] border border-[#E5E5EA] bg-white p-10 text-center space-y-2.5">
+          <div className="text-[14px] font-semibold text-[#1D1D1F]">Zero units configured</div>
+          <p className="text-[12.5px] text-[#6E6E73] max-w-[440px] mx-auto">
+            Add excavators, hydraulic shovels, haul trucks, dozers, graders, or custom equipment specs inside Project Studio.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5">
@@ -257,7 +284,7 @@ export function FleetModule() {
             </div>
             <div>
               <div className="text-[11px] text-[#86868B]">Fuel rate</div>
-              <div className="font-mono tabular-nums text-[#1D1D1F] mt-0.5">{u.fuelRateLph.toFixed(1)} L/h</div>
+              <div className="font-mono tabular-nums text-[#1D1D1F] mt-0.5">{formatFuelRate(u.fuelRateLph, units, 1)}</div>
             </div>
             <div>
               <div className="text-[11px] text-[#86868B]">Vibration</div>
@@ -312,9 +339,9 @@ export function FleetModule() {
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-[#86868B]">Shift tonnes</div>
+                <div className="text-[11px] text-[#86868B]">Shift {units.massUnit === 't' ? 'tonnes' : 'short tons'}</div>
                 <div className="font-mono text-[16px] font-semibold tabular-nums mt-0.5">
-                  {activeUnit.shiftTonnes.toLocaleString()} t
+                  {formatMass(activeUnit.shiftTonnes, units, 0)}
                 </div>
               </div>
               <div>

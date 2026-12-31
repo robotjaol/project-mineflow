@@ -23,15 +23,28 @@ import {
   PanelLeftOpen,
   Pause,
   Play,
+  Plus,
+  Redo2,
   Route,
   Search,
   Settings2,
+  Share2,
+  SlidersHorizontal,
   Table2,
   TrendingUp,
   Truck,
+  Undo2,
   X,
 } from 'lucide-react';
 import { useMine } from '../../context/MineContext';
+import { useProject } from '../../context/ProjectContext';
+import { isWorkspaceRouteEnabled } from '../../domain/modules';
+import {
+  formatCostPerMass,
+  formatFuelPerMass,
+  formatMassRate,
+  METRIC_UNITS,
+} from '../../domain/units';
 import type { EnvironmentMode, ModuleId } from '../../types/mine';
 import { Modal, StatusText, ToastStack } from '../ui/Primitives';
 import { ShiftReportModal } from '../ui/ShiftReportModal';
@@ -66,12 +79,6 @@ export const NAV_ITEMS: NavItem[] = [
 ];
 
 const GROUPS: NavItem['group'][] = ['Operations', 'Analytics', 'Planning', 'System'];
-
-const SITES = [
-  'Kaltim East Pit - Sector B',
-  'South Terrace Expansion',
-  'North Seam Pushback',
-];
 
 const ENVIRONMENTS: EnvironmentMode[] = ['Simulation', 'Baseline', 'Forecast'];
 
@@ -124,13 +131,42 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setSelectedZoneId,
     toasts,
     dismissToast,
+    pushToast,
   } = useMine();
+
+  const {
+    projects,
+    activeProject,
+    switchProject,
+    openNewProjectWizard,
+    duplicateActiveProject,
+    setScreenMode,
+    canUndo,
+    canRedo,
+    undo,
+    redo,
+    isSharedReadOnly,
+    getShareUrl,
+    cloneSharedToWorkspace,
+    exitSharedPreview,
+    setUnitSystem,
+  } = useProject();
+  const units = activeProject?.units ?? METRIC_UNITS;
 
   const [notifOpen, setNotifOpen] = useState(false);
   const [siteMenuOpen, setSiteMenuOpen] = useState(false);
+  const [controlsOpen, setControlsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [railHovered, setRailHovered] = useState(false);
   const hoverTimerRef = useRef<number | null>(null);
+
+  const visibleNavItems = useMemo(
+    () =>
+      activeProject
+        ? NAV_ITEMS.filter((item) => isWorkspaceRouteEnabled(item.id, activeProject.modules))
+        : NAV_ITEMS,
+    [activeProject],
+  );
 
   const handleRailEnter = () => {
     if (hoverTimerRef.current) {
@@ -260,7 +296,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         }`}
       >
         {GROUPS.map((group, gIdx) => {
-          const items = NAV_ITEMS.filter((i) => i.group === group);
+          const items = visibleNavItems.filter((i) => i.group === group);
+          if (items.length === 0) return null;
           return (
             <div key={group}>
               {expanded ? (
@@ -451,10 +488,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Menu className="w-4 h-4" />
             </button>
 
-            {/* Site selector dropdown */}
+            {/* Project switcher popover */}
             <div className="relative hidden sm:block">
               <button
                 type="button"
+                data-testid="project-switcher-btn"
                 onClick={() => setSiteMenuOpen((o) => !o)}
                 className={`flex items-center gap-1.5 px-2.5 h-8 rounded-[7px] text-[12.5px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
                   isTwin
@@ -462,39 +500,91 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     : 'hover:bg-[#F2F2F7] text-[#1D1D1F]'
                 }`}
               >
-                <span className="truncate max-w-[190px] lg:max-w-[240px]">{selectedSite}</span>
+                <span className="truncate max-w-[190px] lg:max-w-[240px]">
+                  {activeProject?.metadata.name ?? selectedSite}
+                </span>
               </button>
               {siteMenuOpen && (
                 <>
                   <div className="fixed inset-0 z-20" onClick={() => setSiteMenuOpen(false)} />
                   <div
-                    className={`absolute left-0 mt-1 z-30 w-60 rounded-[9px] border shadow-lg py-1 ${
+                    className={`absolute left-0 mt-1.5 z-30 w-64 rounded-[10px] border shadow-xl overflow-hidden py-1 ${
                       isTwin
                         ? 'bg-[#1C1C1E] border-[#3A3A3C] text-[#EDF2F7]'
                         : 'bg-white border-[#E5E5EA] text-[#1D1D1F]'
                     }`}
                   >
-                    {SITES.map((s) => (
+                    <div className="px-3 py-1.5 text-[10.5px] font-medium text-[#86868B]">
+                      Projects ({projects.length})
+                    </div>
+                    <div className="max-h-[200px] overflow-y-auto">
+                      {projects.map((p) => {
+                        const isActive = p.metadata.id === activeProject?.metadata.id;
+                        return (
+                          <button
+                            key={p.metadata.id}
+                            type="button"
+                            onClick={() => {
+                              switchProject(p.metadata.id);
+                              setSiteMenuOpen(false);
+                            }}
+                            className={`w-full text-left px-3 py-1.5 text-[12.5px] cursor-pointer flex items-center justify-between gap-2 ${
+                              isActive
+                                ? isTwin
+                                  ? 'bg-[#2C2C2E] text-[#93C5FD]'
+                                  : 'bg-[#0071E3]/[0.08] text-[#0071E3] font-medium'
+                                : isTwin
+                                  ? 'hover:bg-[#2C2C2E]'
+                                  : 'hover:bg-[#F5F5F7]'
+                            }`}
+                          >
+                            <span className="truncate">{p.metadata.name}</span>
+                            <span className="text-[10.5px] font-mono text-[#86868B] shrink-0">
+                              {p.fleet.length}u
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className={`mt-1 pt-1 border-t ${isTwin ? 'border-[#3A3A3C]' : 'border-[#E5E5EA]'}`}>
                       <button
-                        key={s}
                         type="button"
                         onClick={() => {
-                          setSelectedSite(s);
                           setSiteMenuOpen(false);
+                          openNewProjectWizard('blank');
                         }}
-                        className={`w-full text-left px-3 py-1.5 text-[12.5px] cursor-pointer ${
-                          s === selectedSite
-                            ? isTwin
-                              ? 'bg-[#2C2C2E] text-[#93C5FD]'
-                              : 'bg-[#0071E3]/[0.08] text-[#0071E3] font-medium'
-                            : isTwin
-                              ? 'hover:bg-[#2C2C2E]'
-                              : 'hover:bg-[#F5F5F7]'
+                        className={`w-full text-left px-3 py-1.5 text-[12px] flex items-center gap-2 cursor-pointer ${
+                          isTwin ? 'hover:bg-[#2C2C2E]' : 'hover:bg-[#F5F5F7]'
                         }`}
                       >
-                        {s}
+                        <Plus className="w-3.5 h-3.5 text-[#0071E3]" />
+                        <span>New Blank Project</span>
                       </button>
-                    ))}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          duplicateActiveProject();
+                          setSiteMenuOpen(false);
+                        }}
+                        className={`w-full text-left px-3 py-1.5 text-[12px] cursor-pointer ${
+                          isTwin ? 'hover:bg-[#2C2C2E]' : 'hover:bg-[#F5F5F7]'
+                        }`}
+                      >
+                        Duplicate Active
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSiteMenuOpen(false);
+                          setScreenMode('launcher');
+                        }}
+                        className={`w-full text-left px-3 py-1.5 text-[12px] text-[#0071E3] cursor-pointer ${
+                          isTwin ? 'hover:bg-[#2C2C2E]' : 'hover:bg-[#F5F5F7]'
+                        }`}
+                      >
+                        All Projects & Templates
+                      </button>
+                    </div>
                   </div>
                 </>
               )}
@@ -515,105 +605,219 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </span>
           </div>
 
-          {/* Right: Env switcher, Sim time/toggle, Search, Notifications, User */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {/* Environment selector */}
-            <div className="hidden lg:flex items-center border rounded-[7px] p-0.5 text-[11.5px] font-medium border-[#E5E5EA] bg-[#F5F5F7] data-[dark=true]:border-[#3A3A3C] data-[dark=true]:bg-[#1C1C1E]" data-dark={isTwin}>
-              {ENVIRONMENTS.map((env) => {
-                const active = environmentMode === env;
-                return (
-                  <button
-                    key={env}
-                    type="button"
-                    onClick={() => setEnvironmentMode(env)}
-                    className={`px-2 py-0.5 rounded-[5px] whitespace-nowrap cursor-pointer transition-colors ${
-                      active
-                        ? isTwin
-                          ? 'bg-[#0071E3] text-white'
-                          : 'bg-white text-[#1D1D1F] shadow-[0_1px_2px_rgba(15,23,42,0.06)]'
-                        : isTwin
-                          ? 'text-[#A8B3BF] hover:text-[#EDF2F7]'
-                          : 'text-[#6E6E73] hover:text-[#1D1D1F]'
-                    }`}
-                  >
-                    {env}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Global Autonomous Haulage System (AHS) Mode Toggle */}
-            <button
-              type="button"
-              onClick={() => setAhsMode(!ahsMode)}
-              aria-pressed={ahsMode}
-              data-testid="ahs-toggle"
-              title="Toggle Autonomous Haulage System (AHS) speed and fatigue profile"
-              className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[7px] text-[11.5px] font-medium border whitespace-nowrap cursor-pointer transition-colors ${
-                ahsMode
-                  ? isTwin
-                    ? 'bg-[#0071E3] border-[#3B82F6] text-white'
-                    : 'bg-[#EFF6FF] border-[#93C5FD] text-[#0066CC]'
-                  : isTwin
-                    ? 'bg-[#1C1C1E] border-[#3A3A3C] text-[#A8B3BF] hover:text-[#EDF2F7]'
-                    : 'bg-white border-[#E5E5EA] text-[#6E6E73] hover:bg-[#F5F5F7]'
-              }`}
-            >
-              <Cpu className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{ahsMode ? 'AHS ON' : 'Manned'}</span>
-            </button>
-
-            {/* Sim time + playback toggle */}
-            <button
-              type="button"
-              onClick={() => setIsPlaying(!isPlaying)}
-              title={isPlaying ? 'Pause simulation clock' : 'Resume simulation clock'}
-              aria-label={isPlaying ? 'Pause simulation' : 'Play simulation'}
-              className={`hidden sm:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[7px] border text-[11.5px] font-mono tabular-nums whitespace-nowrap cursor-pointer transition-colors ${
-                isTwin
-                  ? 'border-[#3A3A3C] bg-[#1C1C1E] text-[#EDF2F7] hover:bg-[#2C2C2E]'
-                  : 'border-[#E5E5EA] bg-[#FAFAFC] text-[#1D1D1F] hover:bg-[#F2F2F7]'
-              }`}
-            >
-              {isPlaying ? (
-                <Pause className="w-3 h-3 text-[#0071E3]" />
-              ) : (
-                <Play className="w-3 h-3 text-[#6E6E73]" />
-              )}
-              <span>{formatSimClock(simTimeMinutes)}</span>
-            </button>
-
-            {/* Search button */}
+          {/* Right: Quiet Apple-inspired icon cluster */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {/* Search icon button */}
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
               aria-label="Global search"
               title="Search modules, fleet, zones ( / or Cmd/Ctrl+K )"
-              className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[7px] border text-[12px] cursor-pointer transition-colors ${
-                isTwin
-                  ? 'border-[#3A3A3C] bg-[#1C1C1E] text-[#A8B3BF] hover:text-[#EDF2F7]'
-                  : 'border-[#E5E5EA] bg-[#FAFAFC] text-[#6E6E73] hover:text-[#1D1D1F] hover:bg-[#F2F2F7]'
-              }`}
-            >
-              <Search className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden xl:inline">Search</span>
-              <span className="hidden xl:inline font-mono text-[10.5px] opacity-70 ml-1">/</span>
-            </button>
-
-            {/* Quick Tour & Keyboard Shortcuts button */}
-            <button
-              type="button"
-              onClick={() => setHelpOpen(true)}
-              aria-label="Guide and keyboard shortcuts"
-              title="Quick tour & keyboard shortcuts ( ? )"
               className={`inline-flex items-center justify-center w-8 h-8 rounded-[7px] border cursor-pointer transition-colors ${
                 isTwin
                   ? 'border-[#3A3A3C] bg-[#1C1C1E] text-[#A8B3BF] hover:text-[#EDF2F7]'
                   : 'border-[#E5E5EA] bg-[#FAFAFC] text-[#6E6E73] hover:text-[#1D1D1F] hover:bg-[#F2F2F7]'
               }`}
             >
-              <HelpCircle className="w-3.5 h-3.5" />
+              <Search className="w-3.5 h-3.5" />
             </button>
+
+            {/* Consolidated Controls Popover (Env, AHS, Sim Clock, Undo/Redo, Shortcuts) */}
+            <div className="relative">
+              <button
+                type="button"
+                data-testid="header-controls-btn"
+                onClick={() => setControlsOpen((o) => !o)}
+                aria-label="Simulation and workspace controls"
+                title="Mode, simulation clock, AHS, and undo/redo"
+                className={`inline-flex items-center justify-center w-8 h-8 rounded-[7px] border cursor-pointer transition-colors ${
+                  controlsOpen
+                    ? 'border-[#0071E3] bg-[#0071E3]/[0.08] text-[#0071E3]'
+                    : isTwin
+                      ? 'border-[#3A3A3C] bg-[#1C1C1E] text-[#A8B3BF] hover:text-[#EDF2F7]'
+                      : 'border-[#E5E5EA] bg-[#FAFAFC] text-[#6E6E73] hover:text-[#1D1D1F] hover:bg-[#F2F2F7]'
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+              </button>
+
+              {controlsOpen && (
+                <>
+                  <div className="fixed inset-0 z-20" onClick={() => setControlsOpen(false)} />
+                  <div
+                    className={`absolute right-0 mt-1.5 z-30 w-[264px] max-w-[calc(100vw-1.5rem)] rounded-[11px] border shadow-xl p-3 space-y-3 text-[12px] ${
+                      isTwin
+                        ? 'bg-[#1C1C1E] border-[#3A3A3C] text-[#EDF2F7]'
+                        : 'bg-white border-[#E5E5EA] text-[#1D1D1F]'
+                    }`}
+                  >
+                    <div className="space-y-1.5">
+                      <div className="text-[10.5px] font-medium text-[#86868B]">Workspace Mode</div>
+                      <div
+                        className={`grid grid-cols-3 p-0.5 rounded-[7px] border ${
+                          isTwin ? 'border-[#3A3A3C] bg-[#161618]' : 'border-[#E5E5EA] bg-[#F5F5F7]'
+                        }`}
+                      >
+                        {ENVIRONMENTS.map((env) => {
+                          const active = environmentMode === env;
+                          return (
+                            <button
+                              key={env}
+                              type="button"
+                              onClick={() => setEnvironmentMode(env)}
+                              className={`h-7 rounded-[5px] text-[11px] font-medium cursor-pointer transition-colors ${
+                                active
+                                  ? isTwin
+                                    ? 'bg-[#0071E3] text-white'
+                                    : 'bg-white text-[#1D1D1F] shadow-sm'
+                                  : isTwin
+                                    ? 'text-[#A8B3BF]'
+                                    : 'text-[#6E6E73]'
+                              }`}
+                            >
+                              {env}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className={`pt-2.5 border-t space-y-2 ${isTwin ? 'border-[#3A3A3C]' : 'border-[#F2F2F7]'}`}>
+                      <button
+                        type="button"
+                        onClick={() => setIsPlaying(!isPlaying)}
+                        className={`w-full h-8 px-2.5 rounded-[7px] border flex items-center justify-between cursor-pointer ${
+                          isTwin ? 'border-[#3A3A3C] hover:bg-[#2C2C2E]' : 'border-[#E5E5EA] hover:bg-[#F5F5F7]'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          {isPlaying ? <Pause className="w-3.5 h-3.5 text-[#0071E3]" /> : <Play className="w-3.5 h-3.5 text-[#6E6E73]" />}
+                          <span>{isPlaying ? 'Simulation Running' : 'Simulation Paused'}</span>
+                        </span>
+                        <span className="font-mono tabular-nums text-[11px] text-[#86868B]">
+                          {formatSimClock(simTimeMinutes)}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        data-testid="ahs-toggle"
+                        onClick={() => setAhsMode(!ahsMode)}
+                        className={`w-full h-8 px-2.5 rounded-[7px] border flex items-center justify-between cursor-pointer ${
+                          ahsMode
+                            ? 'border-[#0071E3] bg-[#0071E3]/[0.08] text-[#0071E3]'
+                            : isTwin
+                              ? 'border-[#3A3A3C] hover:bg-[#2C2C2E]'
+                              : 'border-[#E5E5EA] hover:bg-[#F5F5F7]'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          <Cpu className="w-3.5 h-3.5" />
+                          <span>Autonomous Haulage</span>
+                        </span>
+                        <span className="text-[11px] font-mono">{ahsMode ? 'ON' : 'OFF'}</span>
+                      </button>
+
+                      {/* Global Metric / Imperial Toggle */}
+                      <div className="space-y-1">
+                        <div className="text-[10.5px] font-medium text-[#86868B]">Units</div>
+                        <div
+                          className={`grid grid-cols-2 p-0.5 rounded-[7px] border ${
+                            isTwin ? 'border-[#3A3A3C] bg-[#161618]' : 'border-[#E5E5EA] bg-[#F5F5F7]'
+                          }`}
+                        >
+                          {(['metric', 'imperial'] as const).map((sys) => {
+                            const active = units.system === sys;
+                            return (
+                              <button
+                                key={sys}
+                                type="button"
+                                data-testid={`unit-toggle-${sys}`}
+                                disabled={isSharedReadOnly}
+                                onClick={() => setUnitSystem(sys)}
+                                className={`h-7 rounded-[5px] text-[11px] font-medium capitalize cursor-pointer transition-colors disabled:opacity-50 ${
+                                  active
+                                    ? isTwin
+                                      ? 'bg-[#0071E3] text-white'
+                                      : 'bg-white text-[#1D1D1F] shadow-sm'
+                                    : isTwin
+                                      ? 'text-[#A8B3BF]'
+                                      : 'text-[#6E6E73]'
+                                }`}
+                              >
+                                {sys}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Read-Only Share Link Action */}
+                      {activeProject && (
+                        <button
+                          type="button"
+                          data-testid="copy-share-link-btn"
+                          onClick={() => {
+                            const url = getShareUrl();
+                            if (!url) return;
+                            navigator.clipboard?.writeText(url).catch(() => {});
+                            pushToast('success', 'Share link copied', 'Read-only project link copied to clipboard.');
+                            setControlsOpen(false);
+                          }}
+                          className={`w-full h-8 px-2.5 rounded-[7px] border flex items-center justify-between cursor-pointer ${
+                            isTwin ? 'border-[#3A3A3C] hover:bg-[#2C2C2E]' : 'border-[#E5E5EA] hover:bg-[#F5F5F7]'
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-1.5">
+                            <Share2 className="w-3.5 h-3.5 text-[#0071E3]" />
+                            <span>Copy Share Link</span>
+                          </span>
+                          <span className="text-[10.5px] font-mono text-[#86868B]">Read-only</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <div className={`pt-2.5 border-t flex items-center gap-1.5 ${isTwin ? 'border-[#3A3A3C]' : 'border-[#F2F2F7]'}`}>
+                      <button
+                        type="button"
+                        disabled={!canUndo}
+                        onClick={undo}
+                        className={`flex-1 h-7 rounded-[6px] border inline-flex items-center justify-center gap-1 text-[11px] disabled:opacity-35 cursor-pointer ${
+                          isTwin ? 'border-[#3A3A3C] hover:bg-[#2C2C2E]' : 'border-[#E5E5EA] hover:bg-[#F5F5F7]'
+                        }`}
+                      >
+                        <Undo2 className="w-3 h-3" />
+                        <span>Undo</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canRedo}
+                        onClick={redo}
+                        className={`flex-1 h-7 rounded-[6px] border inline-flex items-center justify-center gap-1 text-[11px] disabled:opacity-35 cursor-pointer ${
+                          isTwin ? 'border-[#3A3A3C] hover:bg-[#2C2C2E]' : 'border-[#E5E5EA] hover:bg-[#F5F5F7]'
+                        }`}
+                      >
+                        <Redo2 className="w-3 h-3" />
+                        <span>Redo</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setControlsOpen(false);
+                          setHelpOpen(true);
+                        }}
+                        title="Shortcuts & Tour"
+                        className={`w-7 h-7 rounded-[6px] border inline-flex items-center justify-center cursor-pointer ${
+                          isTwin ? 'border-[#3A3A3C] hover:bg-[#2C2C2E]' : 'border-[#E5E5EA] hover:bg-[#F5F5F7]'
+                        }`}
+                      >
+                        <HelpCircle className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
 
             {/* Notifications popover */}
             <div className="relative">
@@ -729,6 +933,50 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
+        {/* Read-Only Shared Project Preview Banner */}
+        {isSharedReadOnly && activeProject && (
+          <div
+            data-testid="shared-readonly-banner"
+            className={`shrink-0 border-b px-3 sm:px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11.5px] ${
+              isTwin
+                ? 'bg-[#1D2D44] border-[#3B82F6]/40 text-[#E2E8F0]'
+                : 'bg-[#EFF6FF] border-[#BFDBFE] text-[#1E3A8A]'
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <Share2 className="w-3.5 h-3.5 shrink-0 text-[#0071E3]" />
+              <span className="font-semibold">Read-Only Shared Link</span>
+              <span className="truncate opacity-80 hidden sm:inline">
+                Viewing {activeProject.metadata.name}. Clone to make edits locally.
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                data-testid="clone-shared-btn"
+                onClick={() => {
+                  const cloned = cloneSharedToWorkspace();
+                  if (cloned) {
+                    pushToast('success', 'Project cloned', `${cloned.metadata.name} added to your workspace.`);
+                  }
+                }}
+                className="px-2.5 h-6 rounded-[6px] bg-[#0071E3] text-white text-[11px] font-medium hover:bg-[#0066CC] cursor-pointer"
+              >
+                Clone to Edit
+              </button>
+              <button
+                type="button"
+                onClick={exitSharedPreview}
+                className={`px-2 h-6 rounded-[6px] border text-[11px] font-medium cursor-pointer ${
+                  isTwin ? 'border-[#475569] text-[#E2E8F0] hover:bg-[#334155]' : 'border-[#93C5FD] text-[#1E40AF] hover:bg-white'
+                }`}
+              >
+                Exit
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Compact Live vs Baseline Delta Banner */}
         {hasActiveModifiers && (
           <div
@@ -751,13 +999,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
             <div className="flex items-center gap-3 font-mono tabular-nums whitespace-nowrap shrink-0">
               <span className={deltaTph >= 0 ? (isTwin ? 'text-[#30D158]' : 'text-[#15803D]') : (isTwin ? 'text-[#FF453A]' : 'text-[#B91C1C]')}>
-                {fmtSigned(deltaTph, 0, ' t/h')}
+                {deltaTph >= 0 ? '+' : '-'}{formatMassRate(Math.abs(deltaTph), units)}
               </span>
               <span className={deltaCost <= 0 ? (isTwin ? 'text-[#30D158]' : 'text-[#15803D]') : (isTwin ? 'text-[#FF453A]' : 'text-[#B91C1C]')}>
-                {deltaCost <= 0 ? '-' : '+'}${Math.abs(deltaCost).toFixed(2)}/t
+                {deltaCost <= 0 ? '-' : '+'}{formatCostPerMass(Math.abs(deltaCost), units)}
               </span>
               <span className={deltaFuel <= 0 ? (isTwin ? 'text-[#30D158]' : 'text-[#15803D]') : (isTwin ? 'text-[#FF453A]' : 'text-[#B91C1C]')}>
-                {fmtSigned(deltaFuel, 3, ' L/t')}
+                {deltaFuel >= 0 ? '+' : '-'}{formatFuelPerMass(Math.abs(deltaFuel), units, 3)}
               </span>
               <span className={deltaAvail >= 0 ? (isTwin ? 'text-[#30D158]' : 'text-[#15803D]') : (isTwin ? 'text-[#FF453A]' : 'text-[#B91C1C]')}>
                 {fmtSigned(deltaAvail, 1, '% Avail')}
@@ -781,7 +1029,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Active module body */}
         <main
           className={`flex-1 min-h-0 overflow-y-auto ${
-            isTwin ? 'overflow-hidden bg-[#161618]' : 'bg-[#F5F5F7]'
+            isTwin ? 'overflow-hidden bg-[#161618]' : 'bg-[#F5F5F7] pb-20 md:pb-0'
           }`}
         >
           {isTwin ? (
@@ -799,9 +1047,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           )}
         </main>
 
-        {/* Persistent quiet disclaimer footer */}
+        {/* Persistent quiet disclaimer footer (hidden on narrow mobile to maximize field viewport) */}
         <footer
-          className={`h-7 shrink-0 border-t px-4 flex items-center justify-between gap-4 text-[11px] overflow-hidden ${
+          className={`hidden md:flex h-7 shrink-0 border-t px-4 items-center justify-between gap-4 text-[11px] overflow-hidden ${
             isTwin
               ? 'bg-[#161618] border-[#2C2C2E] text-[#7C8997]'
               : 'bg-white border-[#E5E5EA] text-[#86868B]'
@@ -811,9 +1059,55 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             MineFlow Intelligence is an independent engineering simulation using synthetic data and is not an official Petrosea product or a representation of actual Petrosea operational data.
           </span>
           <span className="hidden sm:inline font-mono whitespace-nowrap shrink-0">
-            2026-12-23 · {environmentMode}
+            2026-12-23 · {environmentMode} · {units.system}
           </span>
         </footer>
+
+        {/* Mobile & Tablet Field Quick-Nav Bar (44px+ thumb targets) */}
+        <nav
+          aria-label="Mobile quick navigation"
+          data-testid="mobile-bottom-nav"
+          className={`md:hidden fixed bottom-0 left-0 right-0 z-30 border-t grid grid-cols-5 pb-[env(safe-area-inset-bottom)] ${
+            isTwin
+              ? 'bg-[#161618]/95 backdrop-blur-lg border-[#2C2C2E] text-[#A8B3BF]'
+              : 'bg-white/95 backdrop-blur-lg border-[#E5E5EA] text-[#6E6E73]'
+          }`}
+        >
+          {([
+            { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+            { id: 'twin', label: '3D Twin', icon: Box },
+            { id: 'fleet', label: 'Fleet', icon: Truck },
+            { id: 'config', label: 'Studio', icon: Settings2 },
+          ] as const).map((item) => {
+            const Icon = item.icon;
+            const active = activeModule === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveModule(item.id)}
+                className={`min-h-[52px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer transition-colors ${
+                  active
+                    ? isTwin
+                      ? 'text-[#3B82F6]'
+                      : 'text-[#0071E3]'
+                    : ''
+                }`}
+              >
+                <Icon className="w-[18px] h-[18px] stroke-[1.8]" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen(true)}
+            className="min-h-[52px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer"
+          >
+            <Menu className="w-[18px] h-[18px] stroke-[1.8]" />
+            <span>More</span>
+          </button>
+        </nav>
       </div>
 
       {/* Global Command Search Modal */}
