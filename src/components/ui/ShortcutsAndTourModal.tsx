@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { ArrowRight, Compass, Keyboard } from 'lucide-react';
+import { ArrowRight, Compass, Keyboard, Play } from 'lucide-react';
 import { useMine } from '../../context/MineContext';
+import { useTour } from '../../context/TourContext';
 import type { ModuleId } from '../../types/mine';
 import { Button, Modal, SegmentedControl } from './Primitives';
 
@@ -51,6 +52,7 @@ export function ShortcutsAndTourModal({
   initialTab?: 'tour' | 'shortcuts';
 }) {
   const { setActiveModule } = useMine();
+  const { startTour } = useTour();
   const [tab, setTab] = useState<'tour' | 'shortcuts'>(initialTab);
   const [stepIdx, setStepIdx] = useState(0);
 
@@ -76,6 +78,47 @@ export function ShortcutsAndTourModal({
 
         {tab === 'tour' ? (
           <div className="space-y-4">
+            <div className="rounded-[10px] border border-[#FDE047] bg-[#FEFCE8] p-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="text-[12px] font-semibold text-[#111827]">
+                Launch live yellow-highlight walkthrough
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    startTour('build', 0);
+                  }}
+                  className="inline-flex items-center gap-1 h-7 px-2.5 rounded-[6px] bg-[#111827] text-white text-[11.5px] font-semibold hover:bg-[#1F2937] cursor-pointer"
+                >
+                  <Play className="w-3 h-3 fill-current" />
+                  <span>Build from Zero</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    startTour('template', 0);
+                  }}
+                  className="inline-flex items-center gap-1 h-7 px-2.5 rounded-[6px] bg-[#FFD60A] text-[#111827] text-[11.5px] font-semibold hover:bg-[#FACC15] cursor-pointer"
+                >
+                  <Play className="w-3 h-3 fill-current" />
+                  <span>Templates</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    startTour('explore', 0);
+                  }}
+                  className="inline-flex items-center gap-1 h-7 px-2.5 rounded-[6px] bg-[#0071E3] text-white text-[11.5px] font-semibold hover:bg-[#0066CC] cursor-pointer"
+                >
+                  <Play className="w-3 h-3 fill-current" />
+                  <span>Explore App</span>
+                </button>
+              </div>
+            </div>
+
             <div className="flex items-center gap-1.5">
               {TOUR_STEPS.map((s, i) => (
                 <button

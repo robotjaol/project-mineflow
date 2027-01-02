@@ -42,7 +42,17 @@ export interface ProjectContextValue {
   setScreenMode: (mode: ProjectScreenMode) => void;
   wizardDraft: MineProject | null;
   wizardInitialPath: 'blank' | 'template';
-  openNewProjectWizard: (mode: 'blank' | 'template', template?: ProjectTemplate) => void;
+  wizardStep: number;
+  setWizardStep: (step: number) => void;
+  openNewProjectWizard: (
+    mode: 'blank' | 'template',
+    template?: ProjectTemplate,
+    overrides?: {
+      name?: string;
+      mineType?: MineProject['metadata']['mineType'];
+      unitSystem?: UnitSystem;
+    },
+  ) => void;
   updateWizardDraft: (updater: (prev: MineProject) => MineProject) => void;
   commitWizardProject: () => void;
   cancelWizard: () => void;
@@ -75,6 +85,13 @@ export interface ProjectContextValue {
   saveActiveAsTemplate: (name?: string, subtitle?: string) => ProjectTemplate | null;
   deleteCustomTemplate: (templateId: string) => void;
   createFromTemplateQuick: (template: ProjectTemplate, customName?: string) => MineProject;
+  createBlankProjectQuick: (options: {
+    name?: string;
+    mineType?: MineProject['metadata']['mineType'];
+    unitSystem?: UnitSystem;
+    company?: string;
+    location?: string;
+  }) => MineProject;
 
   // Versioning & Import / Export
   saveSnapshot: (label: string, summary?: string) => boolean;
@@ -141,16 +158,13 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   const isSharedReadOnly = Boolean(sharedProject);
 
   const [screenMode, setScreenMode] = useState<ProjectScreenMode>(() =>
-    initialShared
-      ? 'workspace'
-      : initialWorkspace.hasCompletedOnboarding && initialWorkspace.projects.length > 0
-        ? 'workspace'
-        : 'launcher',
+    initialShared ? 'workspace' : 'launcher',
   );
 
   // Setup wizard draft state
   const [wizardDraft, setWizardDraft] = useState<MineProject | null>(null);
   const [wizardInitialPath, setWizardInitialPath] = useState<'blank' | 'template'>('blank');
+  const [wizardStep, setWizardStep] = useState<number>(0);
 
   // Per-project undo/redo stacks (isolated per project ID)
   const [undoStacks, setUndoStacks] = useState<Record<string, MineProject[]>>({});
@@ -182,13 +196,32 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   );
 
   const openNewProjectWizard = useCallback(
-    (mode: 'blank' | 'template', template?: ProjectTemplate) => {
+    (
+      mode: 'blank' | 'template',
+      template?: ProjectTemplate,
+      overrides?: {
+        name?: string;
+        mineType?: MineProject['metadata']['mineType'];
+        unitSystem?: UnitSystem;
+      },
+    ) => {
       setWizardInitialPath(mode);
-      if (mode === 'template' && template) {
-        setWizardDraft(instantiateTemplate(template));
-      } else {
-        setWizardDraft(createBlankProject());
-      }
+      setWizardStep(0);
+      const base =
+        mode === 'template' && template
+          ? instantiateTemplate(template, overrides?.name?.trim() || undefined)
+          : createBlankProject({ name: overrides?.name });
+      const customized: MineProject = {
+        ...base,
+        metadata: {
+          ...base.metadata,
+          ...(overrides?.mineType ? { mineType: overrides.mineType } : {}),
+        },
+        units: overrides?.unitSystem
+          ? createUnitPreferences(overrides.unitSystem, base.units.currency)
+          : base.units,
+      };
+      setWizardDraft(customized);
       setScreenMode('wizard');
     },
     [],
@@ -230,6 +263,38 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   const createFromTemplateQuick = useCallback(
     (template: ProjectTemplate, customName?: string) => {
       const created = instantiateTemplate(template, customName);
+      setProjects((prev) => [created, ...prev]);
+      setActiveProjectId(created.metadata.id);
+      setHasCompletedOnboarding(true);
+      setScreenMode('workspace');
+      return created;
+    },
+    [],
+  );
+
+  const createBlankProjectQuick = useCallback(
+    (options: {
+      name?: string;
+      mineType?: MineProject['metadata']['mineType'];
+      unitSystem?: UnitSystem;
+      company?: string;
+      location?: string;
+    }) => {
+      const blank = createBlankProject({
+        name: options.name,
+        company: options.company,
+        location: options.location,
+      });
+      const created: MineProject = {
+        ...blank,
+        metadata: {
+          ...blank.metadata,
+          mineType: options.mineType ?? blank.metadata.mineType,
+        },
+        units: options.unitSystem
+          ? createUnitPreferences(options.unitSystem, blank.units.currency)
+          : blank.units,
+      };
       setProjects((prev) => [created, ...prev]);
       setActiveProjectId(created.metadata.id);
       setHasCompletedOnboarding(true);
@@ -503,6 +568,8 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       setScreenMode,
       wizardDraft,
       wizardInitialPath,
+      wizardStep,
+      setWizardStep,
       openNewProjectWizard,
       updateWizardDraft,
       commitWizardProject,
@@ -524,6 +591,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       saveActiveAsTemplate,
       deleteCustomTemplate,
       createFromTemplateQuick,
+      createBlankProjectQuick,
       saveSnapshot,
       restoreSnapshot,
       deleteSnapshot,
@@ -542,6 +610,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       screenMode,
       wizardDraft,
       wizardInitialPath,
+      wizardStep,
       openNewProjectWizard,
       updateWizardDraft,
       commitWizardProject,
@@ -563,6 +632,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       saveActiveAsTemplate,
       deleteCustomTemplate,
       createFromTemplateQuick,
+      createBlankProjectQuick,
       saveSnapshot,
       restoreSnapshot,
       deleteSnapshot,

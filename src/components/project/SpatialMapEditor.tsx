@@ -725,7 +725,13 @@ export function SpatialMapEditor({
                   const pathD = buildSmoothCurvePath(svgPts);
                   const isSelected = selectedRouteId === rt.id;
                   const midIdx = Math.floor(svgPts.length / 2);
-                  const labelPt = svgPts[midIdx] ?? svgPts[0];
+                  const labelPt =
+                    svgPts.length % 2 === 0 && svgPts.length >= 2
+                      ? {
+                          sx: (svgPts[midIdx - 1].sx + svgPts[midIdx].sx) / 2,
+                          sy: (svgPts[midIdx - 1].sy + svgPts[midIdx].sy) / 2,
+                        }
+                      : (svgPts[midIdx] ?? svgPts[0]);
                   return (
                     <g key={rt.id}>
                       {/* Wider invisible hit target for easy touch selection */}
@@ -858,52 +864,66 @@ export function SpatialMapEditor({
                 })}
 
                 {/* Draggable Spatial nodes */}
-                {project.spatialNodes.map((n) => {
-                  const p = toSvg(n.x, n.y);
-                  const meta = NODE_KIND_META[n.kind];
-                  const selected = routeDraftFrom === n.id;
-                  return (
-                    <g
-                      key={n.id}
-                      onClick={(e) => handleNodeClick(e, n)}
-                      onPointerDown={(e) => {
-                        if (readOnly || tool === 'route') return;
-                        e.stopPropagation();
-                        movedDuringDragRef.current = false;
-                        setDragTarget({ kind: 'node', id: n.id });
-                      }}
-                      className={readOnly ? 'cursor-default' : tool === 'route' ? 'cursor-pointer' : 'cursor-grab'}
-                    >
-                      {selected && (
-                        <circle cx={p.sx} cy={p.sy} r={14} fill="none" stroke="#0071E3" strokeWidth={2} />
-                      )}
-                      <circle cx={p.sx} cy={p.sy} r={9.5} fill={meta.color} stroke="#FFFFFF" strokeWidth={1.8} />
-                      <text
-                        x={p.sx}
-                        y={p.sy + 2.8}
-                        textAnchor="middle"
-                        fontSize={7}
-                        fontWeight={700}
-                        fill="#FFFFFF"
-                        className="font-mono pointer-events-none"
+                {(() => {
+                  const nodePositions = project.spatialNodes.map((n) => ({ id: n.id, ...toSvg(n.x, n.y) }));
+                  return project.spatialNodes.map((n) => {
+                    const p = toSvg(n.x, n.y);
+                    const meta = NODE_KIND_META[n.kind];
+                    const selected = routeDraftFrom === n.id;
+                    const closeRight = nodePositions.some(
+                      (o) => o.id !== n.id && o.sx > p.sx && o.sx - p.sx < 95 && Math.abs(o.sy - p.sy) < 28,
+                    );
+                    const closeLeft = nodePositions.some(
+                      (o) => o.id !== n.id && p.sx > o.sx && p.sx - o.sx < 95 && Math.abs(o.sy - p.sy) < 28,
+                    );
+                    const labelAnchor: 'start' | 'middle' | 'end' =
+                      closeRight && !closeLeft ? 'end' : closeLeft && !closeRight ? 'start' : 'middle';
+                    const labelX =
+                      labelAnchor === 'end' ? p.sx - 12 : labelAnchor === 'start' ? p.sx + 12 : p.sx;
+                    const labelY = labelAnchor === 'middle' ? p.sy + 21 : p.sy + 3;
+                    return (
+                      <g
+                        key={n.id}
+                        onClick={(e) => handleNodeClick(e, n)}
+                        onPointerDown={(e) => {
+                          if (readOnly || tool === 'route') return;
+                          e.stopPropagation();
+                          movedDuringDragRef.current = false;
+                          setDragTarget({ kind: 'node', id: n.id });
+                        }}
+                        className={readOnly ? 'cursor-default' : tool === 'route' ? 'cursor-pointer' : 'cursor-grab'}
                       >
-                        {meta.short}
-                      </text>
-                      <text
-                        x={p.sx}
-                        y={p.sy + 21}
-                        textAnchor="middle"
-                        fontSize={9}
-                        fontWeight={600}
-                        fill="#1D1D1F"
-                        style={{ paintOrder: 'stroke', stroke: '#FAFAFC', strokeWidth: 3.5 }}
-                        className="pointer-events-none"
-                      >
-                        {n.name}
-                      </text>
-                    </g>
-                  );
-                })}
+                        {selected && (
+                          <circle cx={p.sx} cy={p.sy} r={14} fill="none" stroke="#0071E3" strokeWidth={2} />
+                        )}
+                        <circle cx={p.sx} cy={p.sy} r={9.5} fill={meta.color} stroke="#FFFFFF" strokeWidth={1.8} />
+                        <text
+                          x={p.sx}
+                          y={p.sy + 2.8}
+                          textAnchor="middle"
+                          fontSize={7}
+                          fontWeight={700}
+                          fill="#FFFFFF"
+                          className="font-mono pointer-events-none"
+                        >
+                          {meta.short}
+                        </text>
+                        <text
+                          x={labelX}
+                          y={labelY}
+                          textAnchor={labelAnchor}
+                          fontSize={9}
+                          fontWeight={600}
+                          fill="#1D1D1F"
+                          style={{ paintOrder: 'stroke', stroke: '#FAFAFC', strokeWidth: 3.5 }}
+                          className="pointer-events-none"
+                        >
+                          {n.name}
+                        </text>
+                      </g>
+                    );
+                  });
+                })()}
               </svg>
 
               {project.siteBoundary.vertices.length === 0 && project.spatialNodes.length === 0 && (

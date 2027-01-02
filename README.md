@@ -10,7 +10,7 @@
   <img alt="Three.js" src="https://img.shields.io/badge/Three.js-WebGL2-161618?logo=three.js&logoColor=white" />
   <img alt="Vite" src="https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white" />
   <img alt="Tailwind CSS" src="https://img.shields.io/badge/Tailwind_CSS-v4-06B6D4?logo=tailwindcss&logoColor=white" />
-  <img alt="Unit Tests" src="https://img.shields.io/badge/Tests-45%20Passing-15803D" />
+  <img alt="Unit Tests" src="https://img.shields.io/badge/Tests-48%20Passing-15803D" />
 </p>
 
 <p align="center">
@@ -76,9 +76,10 @@ Reorganized into four Apple-inspired collapsible categories (**Site & Pit Geomet
 ### 0. Modular Multi-Project Platform & Project Studio
 - **Dual Initialization Paths:** Enter through a calm **Project Launcher** supporting **Build from Scratch** (zero hidden demo fleet, routes, or sample coordinates) or **Start from Template** across 7 editable, clearly labeled illustrative starter templates (**Open-Pit Coal**, **Open-Pit Nickel**, **Open-Pit Copper**, **Quarry Operations**, **Small-Scale Mining**, **Large-Scale Mining**, **Custom Fleet Simulation**).
 - **19 Independent Domain Modules:** Toggle modules inside the 5-step **Setup Wizard** or **Project Studio** with automatic dependency resolution, required-module protection, and live filtering of the left navigation rail.
-- **Interactive Spatial Workspace & GeoJSON:** Draw lease boundary polygons (auto-calculating area), place typed spatial nodes (`loading_point`, `dumping_area`, `waste_facility`, `stockpile`, `processing_facility`, `workshop`, `fuel_station`, `maintenance_zone`, `drainage`), link haul routes with distance/grade/RR, and import/export GeoJSON.
+- **Interactive Spatial Workspace & GeoJSON:** Draw lease boundary polygons (auto-calculating area), place typed spatial nodes (`loading_point`, `dumping_area`, `waste_facility`, `stockpile`, `processing_facility`, `workshop`, `fuel_station`, `maintenance_zone`, `drainage`), drag vertices/nodes/route waypoints with smooth Catmull-Rom curved haul routes, switch between `Nodes` and `Site` zoom views, and import/export GeoJSON.
 - **Heterogeneous Fleet & Custom Equipment Library:** Configure mixed fleets from 14 multi-manufacturer illustrative reference specs (Caterpillar, Komatsu, Hitachi, Liebherr, Volvo, Epiroc, Metso) or author custom equipment specs, editing per-unit payloads, fuel burn, availability, utilization, speed, cost, and route assignments.
-- **Isolated Multi-Project State, Versioning & Portability:** Local schema v2 (`mineflow_projects_v2`) supports autosave, legacy config migration, per-project undo/redo, version snapshots with restore, project duplication, save-as-custom-template, and validated JSON import/export.
+- **Global Metric/Imperial Units & Currency:** Toggle `Metric` (`t`, `km`, `L`, `m`) or `Imperial` (`st`, `mi`, `gal`, `ft`) and reporting currency (`USD`, `AUD`, `IDR`, `EUR`, `CAD`) live across Overview KPIs, charts, Fleet, Haulage, Production, Queues, Predictive, Studio, and 3D Digital Twin overlays.
+- **Isolated Multi-Project State, CSV Backups & Read-Only Share Links:** Local schema v2 (`mineflow_projects_v2`) supports autosave, legacy config migration, per-project undo/redo, version snapshots with restore, project duplication, save-as-custom-template, validated JSON import/export, fleet CSV export, and read-only `?project=<token>` teammate preview links with one-click **Clone to Edit**.
 - **Provenance & Readiness Diagnostics:** Live readiness assessment distinguishes required vs. recommended vs. optional setup gaps without blocking project creation, and simulation outputs distinguish `measured`, `assumed`, `calculated`, and `simulated` states (handling zero equipment/routes cleanly with zero `NaN`).
 
 ### 1. High-Detail 3D Open-Pit Digital Twin
@@ -91,7 +92,8 @@ Reorganized into four Apple-inspired collapsible categories (**Site & Pit Geomet
 - **Trolley-Assist Ramp & Ore Grade Block Model:** Toggle overhead electric trolley-assist catenary lines on primary haul ramps and 3D color-coded ore grade block voxels directly inside the Layers popover.
 - **Terrain-hugging haul roads & segments:** Custom cross-section road ribbon meshes snapped directly to pit bench elevations. Click any **Haul Road Segment** to inspect length, grade (%), rolling resistance (%), speed limit, roughness (IRI), risk level, and UTM coordinates.
 - **Interactive spatial layers & camera controls:** Haul Routes (animated directional flow arrows), Traffic Density, Production Rings, Elevation Contours, Road Conditions, Queue Congestion Halos, Operational Risk Markers, **30m UTM GIS Grid**, **Slope-Risk Heatmap**, **Drill & Blast Pattern**, **Ore Grade Blocks**, and **Trolley Ramp**. Includes **Orbit**, **Top-Down**, **Cinematic**, **Pit Rim**, **First-Person**, and **Tracking Cam**.
-- **Compact frosted dock & hover rail:** Zero-scrollbar floating glass dock grouped into playback, environment, camera, layers, fleet, events, and controls, paired with a collapsible icon-only left navigation rail that expands on hover without pushing the viewport.
+- **Custom Site Sync, Blank 3D Sandbox & Live Placement:** Renders the active project's lease boundary ribbon and corner posts, custom `SpatialNode` beacons, and capacity-scaled haul trucks and excavators. Blank projects open onto a clean flat survey grid free of sample pit clutter, and the **Place Node (`Pin`)** dock tool lets you click terrain to drop new spatial nodes directly in 3D.
+- **Compact frosted dock, mobile quick-nav & hover rail:** Zero-scrollbar single-row floating glass dock (responsive down to 390px field phones), fixed mobile/tablet bottom quick-nav bar (`Overview`, `3D Twin`, `Fleet`, `Studio`, `More`), and a collapsible desktop left navigation rail that expands on hover without pushing the viewport.
 
 ### 2. Optimization, Field Ops & Operational Modules (16 Total)
 | Group | Module | Capabilities |
@@ -173,7 +175,7 @@ npm run dev
 | `npm run build` | Build production bundle into `dist/` |
 | `npm run preview` | Preview the production build locally |
 | `npm run lint` | Run TypeScript type-checking (`tsc --noEmit`) |
-| `npx tsx --test src/simulation/*.test.ts` | Run all simulation, dispatch, algorithms, operations, and field-ops unit tests (37 tests) |
+| `npx tsx --test src/simulation/*.test.ts src/domain/*.test.ts` | Run all simulation, domain, units, share-token, CSV, and field-ops unit tests (48 tests) |
 
 ---
 
@@ -198,13 +200,16 @@ npm run dev
 │   │   └── ui/                   # Apple-inspired primitives, DisclosureSection, DataTable, modals
 │   ├── context/
 │   │   └── MineContext.tsx       # Global simulation state, AHS/TKPH modes & localStorage sync
+│   ├── domain/
+│   │   ├── *.ts                # Multi-project schema, templates, units, share tokens, CSV export
+│   │   └── domain.test.ts      # Domain, unit conversion, share link & CSV unit tests
 │   ├── simulation/
 │   │   ├── algorithms.ts         # 16 pure-TS ML, queueing, physics & stats engines
 │   │   ├── dispatch.ts           # Queue spacing physics & fleet sensitivity sweep
 │   │   ├── engine.ts             # Seeded terrain, fleet, cycles & optimization model
 │   │   ├── fieldOps.ts           # Reconciliation, blast inventory, dozer push, road ROI, 9-step cleaner, carbon
 │   │   ├── operations.ts         # AHS, TKPH tire heat, ore blocks, trolley ramp & Kuz-Ram P80
-│   │   └── *.test.ts             # 37 automated node:test unit tests
+│   │   └── *.test.ts             # Automated node:test unit tests (48 total across simulation + domain)
 │   ├── types/
 │   │   └── mine.ts               # Shared domain TypeScript interfaces
 │   ├── utils/

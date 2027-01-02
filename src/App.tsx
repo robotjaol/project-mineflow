@@ -25,8 +25,10 @@ import { ProjectSetupWizard } from './components/project/ProjectSetupWizard';
 import { DigitalTwinView } from './components/twin/DigitalTwinView';
 import { BrandLoader } from './components/ui/BrandLoader';
 import { ModuleSkeleton } from './components/ui/ModuleSkeleton';
+import { SpotlightTour } from './components/ui/SpotlightTour';
 import { MineProvider, useMine } from './context/MineContext';
 import { ProjectProvider, useProject } from './context/ProjectContext';
+import { TourProvider } from './context/TourContext';
 import { isWorkspaceRouteEnabled } from './domain/modules';
 
 function ModuleRouter() {
@@ -117,7 +119,10 @@ export default function App() {
   return (
     <ProjectProvider>
       <MineProvider>
-        <AppContent />
+        <TourProvider>
+          <AppContent />
+          <SpotlightTour />
+        </TourProvider>
       </MineProvider>
     </ProjectProvider>
   );

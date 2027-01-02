@@ -610,6 +610,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {/* Search icon button */}
             <button
               type="button"
+              data-testid="header-search-btn"
               onClick={() => setSearchOpen(true)}
               aria-label="Global search"
               title="Search modules, fleet, zones ( / or Cmd/Ctrl+K )"

@@ -160,7 +160,10 @@ export function ConfigurationModule() {
       />
 
       {/* Minimalist Underline Navigation Tabs */}
-      <div className="border-b border-[#E5E5EA] flex items-center gap-5 overflow-x-auto no-scrollbar">
+      <div
+        data-testid="studio-tabs"
+        className="border-b border-[#E5E5EA] flex items-center gap-5 overflow-x-auto no-scrollbar"
+      >
         {([
           { id: 'readiness', label: 'Readiness' },
           { id: 'modules', label: `Modules (${enabledModuleCount})` },

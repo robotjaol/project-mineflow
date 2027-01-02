@@ -1,6 +1,8 @@
-import React, { useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, X } from 'lucide-react';
+import React, { useMemo } from 'react';
+import { ArrowLeft, ArrowRight, Check, Compass, X } from 'lucide-react';
+import { useMine } from '../../context/MineContext';
 import { useProject } from '../../context/ProjectContext';
+import { useTour } from '../../context/TourContext';
 import { DEFAULT_MODULE_ORDER, DOMAIN_MODULES, disableModuleWithDependents, enableModuleWithDeps } from '../../domain/modules';
 import type { DomainModuleId, MineType, MiningMethod, OperationalPhase, UnitSystem } from '../../domain/types';
 import { assessProjectReadiness } from '../../domain/validation';
@@ -16,15 +18,17 @@ const STEPS = [
 ];
 
 export function ProjectSetupWizard() {
+  const { startTour } = useTour();
+  const { pushToast } = useMine();
   const {
     wizardDraft,
     wizardInitialPath,
+    wizardStep: step,
+    setWizardStep: setStep,
     updateWizardDraft,
     commitWizardProject,
     cancelWizard,
   } = useProject();
-
-  const [step, setStep] = useState<number>(0);
 
   const readiness = useMemo(
     () => (wizardDraft ? assessProjectReadiness(wizardDraft) : null),
@@ -76,6 +80,21 @@ export function ProjectSetupWizard() {
     });
   };
 
+  const handleCreateProject = () => {
+    const label = wizardDraft.metadata.name.trim() || 'Untitled Mining Project';
+    commitWizardProject();
+    pushToast('success', 'Project created', `${label} is now open in your workspace.`);
+  };
+
+  const handleGuideStep = () => {
+    if (wizardInitialPath === 'template') {
+      const idx = step >= 4 ? 5 : step >= 2 ? 4 : 3;
+      startTour('template', idx);
+    } else {
+      startTour('build', Math.min(step + 1, 5));
+    }
+  };
+
   return (
     <div className="min-h-screen w-full bg-[#F5F5F7] text-[#1D1D1F] flex flex-col">
       {/* Persistent Wizard Header */}
@@ -124,19 +143,60 @@ export function ProjectSetupWizard() {
           })}
         </nav>
 
-        <button
-          type="button"
-          data-testid="wizard-create-btn"
-          onClick={commitWizardProject}
-          className="h-8 px-3.5 rounded-[7px] bg-[#0071E3] text-white text-[12px] font-medium hover:bg-[#0066CC] cursor-pointer whitespace-nowrap"
-        >
-          Create Project
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            data-testid="wizard-guide-btn"
+            onClick={handleGuideStep}
+            className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[7px] bg-[#FFD60A] text-[#111827] text-[11.5px] font-semibold hover:bg-[#FACC15] cursor-pointer whitespace-nowrap"
+          >
+            <Compass className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">
+              {wizardInitialPath === 'template' ? 'Template Guide' : 'Guide this step'}
+            </span>
+          </button>
+          <button
+            type="button"
+            data-testid="wizard-create-btn"
+            onClick={handleCreateProject}
+            className="h-8 px-3.5 rounded-[7px] bg-[#0071E3] text-white text-[12px] font-medium hover:bg-[#0066CC] cursor-pointer whitespace-nowrap"
+          >
+            Create Project
+          </button>
+        </div>
       </header>
+
+      {/* Mobile / Tablet Stepper Bar */}
+      <nav
+        aria-label="Setup steps"
+        className="lg:hidden bg-white border-b border-[#E5E5EA] px-4 py-2 overflow-x-auto flex items-center gap-1.5"
+      >
+        {STEPS.map((s) => {
+          const active = s.id === step;
+          const done = s.id < step;
+          return (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => setStep(s.id)}
+              className={`shrink-0 inline-flex items-center gap-1 h-7 px-2.5 rounded-[6px] text-[11.5px] font-medium cursor-pointer whitespace-nowrap ${
+                active
+                  ? 'bg-[#1D1D1F] text-white'
+                  : done
+                    ? 'bg-[#EFF6FF] text-[#0071E3]'
+                    : 'bg-[#F5F5F7] text-[#6E6E73]'
+              }`}
+            >
+              <span className="font-mono text-[10px] opacity-80">{s.code}</span>
+              <span>{s.label}</span>
+            </button>
+          );
+        })}
+      </nav>
 
       <main className="flex-1 w-full max-w-[1220px] mx-auto px-5 sm:px-8 py-6 grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         {/* Main Step Canvas */}
-        <div className="xl:col-span-9 space-y-5">
+        <div data-testid="wizard-step-panel" className="xl:col-span-9 space-y-5">
           {step === 0 && (
             <div className="rounded-[14px] border border-[#E5E5EA] bg-white p-6 space-y-5">
               <div>
@@ -544,7 +604,7 @@ export function ProjectSetupWizard() {
             <button
               type="button"
               disabled={step === 0}
-              onClick={() => setStep((s) => Math.max(0, s - 1))}
+              onClick={() => setStep(Math.max(0, step - 1))}
               className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-[8px] border border-[#E5E5EA] bg-white text-[12.5px] font-medium text-[#1D1D1F] disabled:opacity-40 cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
@@ -556,14 +616,14 @@ export function ProjectSetupWizard() {
                 <>
                   <button
                     type="button"
-                    onClick={commitWizardProject}
+                    onClick={handleCreateProject}
                     className="h-9 px-3.5 rounded-[8px] border border-[#E5E5EA] bg-white text-[12.5px] font-medium text-[#6E6E73] hover:text-[#1D1D1F] cursor-pointer"
                   >
                     Skip Optional & Create
                   </button>
                   <button
                     type="button"
-                    onClick={() => setStep((s) => Math.min(STEPS.length - 1, s + 1))}
+                    onClick={() => setStep(Math.min(STEPS.length - 1, step + 1))}
                     className="inline-flex items-center gap-1.5 h-9 px-4 rounded-[8px] bg-[#1D1D1F] text-white text-[12.5px] font-medium hover:bg-[#3A3A3C] cursor-pointer"
                   >
                     <span>Next</span>
@@ -573,7 +633,7 @@ export function ProjectSetupWizard() {
               ) : (
                 <button
                   type="button"
-                  onClick={commitWizardProject}
+                  onClick={handleCreateProject}
                   className="inline-flex items-center gap-1.5 h-9 px-4 rounded-[8px] bg-[#0071E3] text-white text-[12.5px] font-medium hover:bg-[#0066CC] cursor-pointer"
                 >
                   <span>Open Workspace</span>
@@ -585,7 +645,10 @@ export function ProjectSetupWizard() {
         </div>
 
         {/* Live Readiness Summary Rail */}
-        <aside className="xl:col-span-3 rounded-[14px] border border-[#E5E5EA] bg-white p-5 space-y-4 sticky top-6">
+        <aside
+          data-testid="wizard-readiness-panel"
+          className="xl:col-span-3 rounded-[14px] border border-[#E5E5EA] bg-white p-5 space-y-4 sticky top-6"
+        >
           <div>
             <div className="text-[11px] font-mono uppercase tracking-[0.04em] text-[#86868B]">Readiness</div>
             <div className="mt-1 flex items-baseline justify-between">
